@@ -1,0 +1,69 @@
+name: Native UI regression check
+on:
+  push:
+    branches: [perf/native-responsiveness]
+  workflow_dispatch:
+
+# Isolated checks only. Demo accounts, no signing keys, deployment or build-output branches.
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Chat list ordering and animation rules
+        working-directory: native/android
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.linea.messenger.ChatsPlusRulesTest.*'
+          grep 'testcase name=' app/build/test-results/testDebugUnitTest/*ChatsPlusRulesTest.xml
+
+  ios:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build native simulator app
+        run: |
+          set -euo pipefail
+          XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+          ARCH=$(uname -m)
+          if [ "$ARCH" = arm64 ]; then TARGET=aarch64-apple-ios-sim; else TARGET=x86_64-apple-ios; fi
+          which protoc || brew install protobuf
+          which xcodegen || brew install xcodegen
+          native/ios/build-core.sh "$TARGET"
+          cd native/ios
+          xcodegen generate
+          xcodebuild -quiet -project Invizent.xcodeproj -scheme Invizent -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
+            ARCHS="$ARCH" ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=YES INVIZENT_BUNDLE_ID=com.linea.messenger.preview build
+      - name: Revisit screens with previous main thread stalls
+        if: matrix.runner == 'macos-26'
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          python3 tools/native-ui-walk.py native/ios/build/dd/Build/Products/Release-iphonesimulator/Invizent.app results
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.runner == 'macos-26'
+        with:
+          name: ui-walk-${{ github.sha }}
+          path: results
+          retention-days: 7
+          if-no-files-found: warn
