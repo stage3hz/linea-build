@@ -332,8 +332,6 @@ final class ChatScreenActions: NSObject, UITextViewDelegate {
         guard let field else { return ComposerField.lowest }
         // Composer: the emoji button takes its room right of the field.
         let room = fieldWidth - ComposerExtras.emojiRoom
-        let scrolls = field.overflows(width: room)
-        if field.isScrollEnabled != scrolls { field.isScrollEnabled = scrolls }
         return field.wantedHeight(width: room)
     }
 

@@ -423,22 +423,24 @@ final class SavedViewController: UIViewController, UITableViewDataSource, UITabl
 
     // MARK: The list
 
-    private func rebuild(scrollToNewest: Bool) {
+    private func rebuild(scrollToNewest: Bool, reuseUnfilteredRows: Bool = false) {
         let shown = searching ? SavedMessages.search(saved.items, searchField.text ?? "") : saved.items
-        var next: [Line] = []
-        var day = ""
-        for item in shown {
-            let words = Messenger.date(item["savedAt"] as? String).map { Messenger.dayWords($0) } ?? ""
-            if words != day { day = words; next.append(.day(words)) }
-            next.append(.note(item))
+        if !reuseUnfilteredRows {
+            var next: [Line] = []
+            var day = ""
+            for item in shown {
+                let words = Messenger.date(item["savedAt"] as? String).map { Messenger.dayWords($0) } ?? ""
+                if words != day { day = words; next.append(.day(words)) }
+                next.append(.note(item))
+            }
+            lines = next
         }
-        lines = next
         let count = saved.items.count
         countLabel.text = count > 0 ? "\(count) · только на этом устройстве" : "Хранится только на этом устройстве"
         searchButton.setSymbol(searching ? "ion:close" : "ion:search-outline", size: 23)
         searchButton.setTint(searching ? Theme.accent : Theme.muted)
         searchButton.accessibilityLabel = searching ? "Закрыть поиск" : "Поиск в Избранном"
-        table.reloadData()
+        if !reuseUnfilteredRows { table.reloadData() }
         let nothing = shown.isEmpty && saved.loaded
         empty.isHidden = !nothing
         if nothing {
@@ -685,7 +687,8 @@ final class SavedViewController: UIViewController, UITableViewDataSource, UITabl
         searching.toggle()
         searchField.text = ""
         if searching { searchField.becomeFirstResponder() } else { searchField.resignFirstResponder() }
-        rebuild(scrollToNewest: true)
+        // Opening an empty query leaves all the same notes and dates. Closing can remove a filter.
+        rebuild(scrollToNewest: true, reuseUnfilteredRows: searching)
         view.setNeedsLayout()
     }
 

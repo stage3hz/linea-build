@@ -620,6 +620,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         guard let picture = MusicCovers.image(track) else { return }
         let pageWidth = max(view.bounds.width, 320)
         let side: CGFloat = 160
+        #if targetEnvironment(simulator)
+        let started = CACurrentMediaTime()
+        #endif
         backdropWork = SoftImage.blur(picture, radius: 70 * side / pageWidth, squareSide: side) { [weak self] image in
             // Also protects A → B → A when the first render has already posted its result.
             guard let self, self.backdropGeneration == generation, self.player.current?.id == track.id else { return }
@@ -628,6 +631,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             self.backdrop.isHidden = false
             self.veil.isHidden = false
             self.ambient.isHidden = true
+            #if targetEnvironment(simulator)
+            if image != nil { NSLog("Linea: player backdrop ready %.0f ms", (CACurrentMediaTime() - started) * 1000) }
+            #endif
         }
     }
 }

@@ -104,19 +104,7 @@ final class MessageMenuController: UIViewController {
         MessageMenuController.tint(pill)
         view.addSubview(pillShadow)
         view.addSubview(pill)
-        for (index, reaction) in reactions.enumerated() {
-            let button = UIButton(type: .custom)
-            button.setTitle(reaction.emoji, for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: 25)
-            button.backgroundColor = reaction.chosen ? Theme.veil(0.16) : .clear
-            button.layer.cornerRadius = 20
-            button.tag = index
-            button.accessibilityLabel = "Реакция " + reaction.emoji
-            if reaction.chosen { button.accessibilityTraits.insert(.selected) }
-            button.addTarget(self, action: #selector(reacted(_:)), for: .touchUpInside)
-            pill.contentView.addSubview(button)
-            reactionButtons.append(button)
-        }
+        addReactionButtons(upTo: MessageReactions.quick)
         moreButton.setImage(chatSymbol("ion:chevron-down", 18), for: .normal) // ContextMenu.tsx «Все реакции»
         moreButton.tintColor = Theme.muted
         moreButton.accessibilityLabel = "Все реакции"
@@ -238,7 +226,40 @@ final class MessageMenuController: UIViewController {
 
     @objc private func closeNow() { dismiss(animated: true) }
 
+    /// Build the rest only if the user expands the quick row. Tags always index the original reaction list.
+    private func addReactionButtons(upTo limit: Int) {
+        while reactionButtons.count < min(limit, reactions.count) {
+            let index = reactionButtons.count
+            let reaction = reactions[index]
+            let button = UIButton(type: .custom)
+            button.setTitle(reaction.emoji, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 25)
+            button.backgroundColor = reaction.chosen ? Theme.veil(0.16) : .clear
+            button.layer.cornerRadius = 20
+            button.tag = index
+            button.accessibilityLabel = "Реакция " + reaction.emoji
+            if reaction.chosen { button.accessibilityTraits.insert(.selected) }
+            button.addTarget(self, action: #selector(reacted(_:)), for: .touchUpInside)
+            pill.contentView.addSubview(button)
+            reactionButtons.append(button)
+        }
+    }
+
+    #if targetEnvironment(simulator)
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard UserDefaults.standard.bool(forKey: "expandreactions"), !allShown else { return }
+        let quick = reactionButtons.count
+        moreButton.sendActions(for: .touchUpInside)
+        let complete = reactionButtons.count == reactions.count && reactionButtons.enumerated().allSatisfy { index, button in
+            button.tag == index && button.title(for: .normal) == reactions[index].emoji
+        }
+        if complete { NSLog("Linea: reaction buttons %ld to %ld", quick, reactionButtons.count) }
+    }
+    #endif
+
     @objc private func showAll() {
+        addReactionButtons(upTo: reactions.count)
         allShown = true
         moreButton.isHidden = true
         view.setNeedsLayout()

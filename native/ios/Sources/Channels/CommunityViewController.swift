@@ -385,6 +385,9 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
         guard let community, CommunityVoice.hasActions(community, me: me, userId: member.userId) else { return }
         var name = people[member.userId]?.displayName ?? "Участник"
         if name.isEmpty { name = "Участник" }
+        #if targetEnvironment(simulator)
+        let began = CACurrentMediaTime()
+        #endif
         let sheet = CommunityVoice.actions(community, me: me, member: member, name: name, messenger: messenger) { [weak self] (words: String) -> Void in
             self?.say(words)
         }
@@ -392,7 +395,14 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
             pop.sourceView = cell
             pop.sourceRect = cell.bounds
         }
+        #if targetEnvironment(simulator)
+        let built = CACurrentMediaTime()
+        #endif
         present(sheet, animated: true)
+        #if targetEnvironment(simulator)
+        let returned = CACurrentMediaTime()
+        NSLog("Linea: voice menu setup %.0f ms, present call %.0f ms", (built - began) * 1000, (returned - built) * 1000)
+        #endif
     }
 
     /// A blog channel: the posts of its channel, under the community's own header.

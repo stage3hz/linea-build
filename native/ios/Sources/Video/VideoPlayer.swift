@@ -412,7 +412,7 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] (time: CMTime) -> Void in
             self?.timeUpdate(time.seconds)
         }
-        statusObservation = player.currentItem?.observe(\.status, options: [.new]) { [weak self] (_: AVPlayerItem, _: NSKeyValueObservedChange<AVPlayerItem.Status>) -> Void in
+        statusObservation = player.currentItem?.observe(\.status, options: [.initial, .new]) { [weak self] (_: AVPlayerItem, _: NSKeyValueObservedChange<AVPlayerItem.Status>) -> Void in
             DispatchQueue.main.async { self?.statusChanged() }
         }
         rateObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] (_: AVPlayer, _: NSKeyValueObservedChange<AVPlayer.TimeControlStatus>) -> Void in
@@ -448,7 +448,8 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
     // MARK: The player's state
 
     private var duration: Double {
-        let value = player.currentItem?.duration.seconds ?? 0
+        guard let item = player.currentItem, item.status == .readyToPlay else { return 0 }
+        let value = item.duration.seconds
         return value.isFinite && value > 0 ? value : 0
     }
 

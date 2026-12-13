@@ -17,9 +17,24 @@ CASES = {
     '151-saved-search': '-demo 1 -chatsdemo savedsearch',
     '102-avatar-art': '-profiledemo art',
     '119-banner-preview': '-profiledemo banner',
-    '312-music-player-cover': '-musicdemo player',
+    # The original full walk stores this palette just before the second player visit.
+    '312-music-player-cover': '-musicdemo player -settheme lagoon -setplatina 1',
     '313-music-equalizer': '-musicdemo equalizer',
     '315-voice-member-menu': '-channelsdemo voicemenu',
+}
+
+
+# Run controls separately, outside the count of the eleven previous cases.
+CONTROLS = {
+    '314-voice': '-channelsdemo voice',
+    'expanded-reactions': '-demo 1 -chat 1 -chatdemo menu -expandreactions 1 -settheme black',
+}
+EXPECT = {
+    '23-music-player': 'player backdrop ready',
+    '312-music-player-cover': 'player backdrop ready',
+    '313-music-equalizer': 'player backdrop ready',
+    '315-voice-member-menu': 'voice menu setup',
+    'expanded-reactions': 'reaction buttons 7 to 42',
 }
 
 
@@ -50,23 +65,35 @@ def walk(app, out):
     print(phone, version, flush=True)
     simulator('bootstatus', udid, '-b', timeout=600)
     simulator('ui', udid, 'appearance', 'dark')
+    simulator('status_bar', udid, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100')
+    simulator('spawn', udid, 'defaults', 'write', 'com.apple.keyboard.preferences',
+              'DidShowContinuousPathIntroduction', '-bool', 'true')
     simulator('install', udid, str(app.resolve()), timeout=300)
     for service in ('camera', 'microphone', 'photos'):
         simulator('privacy', udid, 'grant', service, BUNDLE)
     report = {}
-    for name, flags in CASES.items():
+    missing = []
+    for name, flags in {**CASES, **CONTROLS}.items():
         launch = simulator('launch', '--terminate-running-process', udid, BUNDLE, *flags.split())
         pid = int(launch.rsplit(':', 1)[1])
         time.sleep(8)
         simulator('io', udid, 'screenshot', str(out / (name + '.png')))
         simulator('terminate', udid, BUNDLE)
         log = simulator('spawn', udid, 'log', 'show', '--last', '2m', '--style', 'compact',
-                        '--predicate', 'eventMessage CONTAINS "Linea: app active" OR eventMessage CONTAINS "main thread stalled"')
+                        '--predicate', 'eventMessage CONTAINS "Linea: "')
         pauses = measurements(log, pid)
-        report[name] = {'pid': pid, 'stalls_ms': pauses}
+        events = [line.partition('Linea: ')[2] for line in log.splitlines() if f'Invizent[{pid}:' in line]
+        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons'))]
+        if name in EXPECT and not any(e.startswith(EXPECT[name]) for e in checks):
+            missing.append(name)
+        if checks:
+            print(name, checks, flush=True)
+        report[name] = {'pid': pid, 'stalls_ms': pauses, 'checks': checks, 'control': name in CONTROLS}
         print(name, 'stalls > 250 ms:', pauses, flush=True)
         (out / 'timings.json').write_text(json.dumps(report, indent=2))
-    print('Pauses across the selected screens:', sum(len(item['stalls_ms']) for item in report.values()))
+    print('Pauses across the selected screens:', sum(len(report[name]['stalls_ms']) for name in CASES))
+    if missing:
+        raise RuntimeError(f'Screen readiness not confirmed at the 8 second capture: {missing}')
 
 
 if __name__ == '__main__':

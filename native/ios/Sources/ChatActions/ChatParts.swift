@@ -60,15 +60,16 @@ final class ComposerField: UITextView {
         hintLabel.frame = CGRect(x: 0, y: textContainerInset.top, width: bounds.width, height: ceil(hintLabel.font.lineHeight))
     }
 
-    /// The height the field asks for at this width: its text, within the two limits.
+    /// A change of scrolling mode can affect the text view's fit. Only remeasure after such a change.
     func wantedHeight(width: CGFloat) -> CGFloat {
-        let fit = sizeThatFits(CGSize(width: max(1, width), height: CGFloat.greatestFiniteMagnitude)).height
+        let room = CGSize(width: max(1, width), height: CGFloat.greatestFiniteMagnitude)
+        var fit = sizeThatFits(room).height
+        let scrolls = fit > ComposerField.highest
+        if isScrollEnabled != scrolls {
+            isScrollEnabled = scrolls
+            fit = sizeThatFits(room).height
+        }
         return min(ComposerField.highest, max(ComposerField.lowest, ceil(fit)))
-    }
-
-    /// Whether the text is taller than the field may be (it scrolls then).
-    func overflows(width: CGFloat) -> Bool {
-        sizeThatFits(CGSize(width: max(1, width), height: CGFloat.greatestFiniteMagnitude)).height > ComposerField.highest
     }
 }
 
