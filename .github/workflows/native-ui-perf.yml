@@ -20,48 +20,104 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Prepare native core for the test JVM
+        run: |
+          command -v protoc || { sudo apt-get update -qq && sudo apt-get install -y -qq protobuf-compiler; }
+          native/android/build-core-host.sh
       - name: Chat list ordering and animation rules
         working-directory: native/android
         run: |
           ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.linea.messenger.ChatsPlusRulesTest.*'
-          grep 'testcase name=' app/build/test-results/testDebugUnitTest/*ChatsPlusRulesTest.xml
+          python3 - <<'PYTEST'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          suite = ET.parse(next(Path('app/build/test-results/testDebugUnitTest').glob('*ChatsPlusRulesTest.xml'))).getroot()
+          print(suite.attrib)
+          for case in suite.findall('testcase'):
+              print(case.get('name'))
+          if int(suite.get('skipped')) or int(suite.get('tests')) < 13:
+              raise SystemExit('Incomplete chat rule checks')
+          PYTEST
 
   ios:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-15-intel]
+        include:
+          - { runner: macos-26, sdk: iphonesimulator }
+          - { runner: macos-15-intel, sdk: iphonesimulator }
+          - { runner: macos-26, sdk: iphoneos }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build native simulator app
+      - name: Build native app
+        env:
+          SDK: ${{ matrix.sdk }}
         run: |
           set -euo pipefail
           XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
           sudo xcode-select -s "$XC/Contents/Developer"
           xcodebuild -version
           ARCH=$(uname -m)
-          if [ "$ARCH" = arm64 ]; then TARGET=aarch64-apple-ios-sim; else TARGET=x86_64-apple-ios; fi
+          if [ "$SDK" = iphoneos ]; then
+            TARGET=aarch64-apple-ios
+          elif [ "$ARCH" = arm64 ]; then
+            TARGET=aarch64-apple-ios-sim
+          else
+            TARGET=x86_64-apple-ios
+          fi
           which protoc || brew install protobuf
           which xcodegen || brew install xcodegen
           native/ios/build-core.sh "$TARGET"
           cd native/ios
           xcodegen generate
-          xcodebuild -quiet -project Invizent.xcodeproj -scheme Invizent -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
-            ARCHS="$ARCH" ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=YES INVIZENT_BUNDLE_ID=com.linea.messenger.preview build
+          build=(xcodebuild -quiet -project Invizent.xcodeproj -scheme Invizent -configuration Release
+                 -sdk "$SDK" -derivedDataPath build/dd CODE_SIGNING_REQUIRED=NO
+                 INVIZENT_BUNDLE_ID=com.linea.messenger.preview)
+          if [ "$SDK" = iphonesimulator ]; then
+            "${build[@]}" -destination 'generic/platform=iOS Simulator' ARCHS="$ARCH" ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build
+          else
+            "${build[@]}" -destination 'generic/platform=iOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" CURRENT_PROJECT_VERSION="17.$GITHUB_RUN_NUMBER" build
+            mkdir -p pack/Payload
+            ditto build/dd/Build/Products/Release-iphoneos/Invizent.app pack/Payload/Invizent.app
+            cd pack
+            APP=Payload/Invizent.app
+            EXT="$APP/PlugIns/ScreenBroadcast.appex"
+            for target in "$APP/Invizent" "$EXT/ScreenBroadcast"; do
+              test "$(lipo -archs "$target")" = arm64
+            done
+            for bundle in "$APP" "$EXT"; do
+              test -f "$bundle/PrivacyInfo.xcprivacy"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :RTCAppGroupIdentifier' "$bundle/Info.plist")" = group.com.linea.messenger.preview.screen
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$bundle/Info.plist")" = "17.$GITHUB_RUN_NUMBER"
+            done
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = com.linea.messenger.preview
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$EXT/Info.plist")" = com.linea.messenger.preview.ScreenBroadcast
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+            zip -qry INVIZENT-perf-unsigned.ipa Payload
+            shasum -a 256 INVIZENT-perf-unsigned.ipa | tee SHA256.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: matrix.sdk == 'iphoneos'
+        with:
+          name: invizent-iphone-unsigned-${{ github.sha }}
+          path: |
+            native/ios/pack/INVIZENT-perf-unsigned.ipa
+            native/ios/pack/SHA256.txt
+          retention-days: 14
+          if-no-files-found: error
       - name: Revisit screens with previous main thread stalls
-        if: matrix.runner == 'macos-26'
+        if: matrix.runner == 'macos-26' && matrix.sdk == 'iphonesimulator'
         run: |
           set -euo pipefail
           mkdir -p results
           python3 tools/native-ui-walk.py native/ios/build/dd/Build/Products/Release-iphonesimulator/Invizent.app results
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.runner == 'macos-26'
+        if: always() && matrix.runner == 'macos-26' && matrix.sdk == 'iphonesimulator'
         with:
           name: ui-walk-${{ github.sha }}
           path: results
