@@ -176,6 +176,9 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
     private var rateObservation: NSKeyValueObservation?
+    #if targetEnvironment(simulator)
+    private var frameObservation: NSKeyValueObservation?
+    #endif
 
     private var shown = true
     private var locked = false
@@ -268,6 +271,13 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
         super.viewDidLoad()
         view.backgroundColor = .black
         view.clipsToBounds = true
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.string(forKey: "videodemo") != nil {
+            frameObservation = surface.playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
+                if layer.isReadyForDisplay { NSLog("Linea: video frame ready") }
+            }
+        }
+        #endif
         surface.playerLayer.player = player
         surface.playerLayer.videoGravity = .resizeAspect
         surface.isUserInteractionEnabled = false
@@ -425,7 +435,7 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard player.rate == 0, !ended, position == 0 else { return }
+        guard player.rate == 0, !ended, position == 0, player.currentItem?.status != .failed else { return }
         player.play()
         // Something else letting go of the audio session may pause a video that has only just started: it is started
         // again, twice at most, while it still stands at its beginning (the reference's nudges at 300 and 700 ms).
@@ -460,8 +470,17 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
         switch item.status {
         case .readyToPlay:
             spinner.stopAnimating()
+            errorLabel.isHidden = true
+            dim.isHidden = false
         case .failed:
+            #if targetEnvironment(simulator)
+            let failure = item.error as NSError?
+            let exists = FileManager.default.fileExists(atPath: file.path)
+            NSLog("Linea: video failed %@ %ld, local file present %d", failure?.domain ?? "unknown", failure?.code ?? 0, exists ? 1 : 0)
+            #endif
+            player.pause()
             spinner.stopAnimating()
+            dim.isHidden = true
             errorLabel.isHidden = false
             errorLabel.text = "Устройство не смогло воспроизвести это видео. " + (item.error?.localizedDescription ?? "Можно сохранить файл и открыть совместимым проигрывателем.")
         default:
@@ -551,7 +570,7 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
         let symbol = ended ? "arrow.clockwise" : playing ? "pause.fill" : "play.fill"
         playButton.setImage(chatSymbol(symbol, 34, .semibold), for: .normal)
         playButton.accessibilityLabel = ended ? "Смотреть сначала" : playing ? "Пауза" : "Воспроизвести"
-        playButton.isHidden = dragging
+        playButton.isHidden = dragging || !errorLabel.isHidden
         fillButton.setImage(chatSymbol(fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", 19), for: .normal)
         fillButton.accessibilityLabel = fill ? "Исходный размер" : "Масштаб по экрану"
         holdPill.isHidden = !holding
@@ -1017,7 +1036,11 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent("sample.mov")
         SampleMovie.write(to: file) { (made: Bool) -> Void in
-            guard made else { return }
+            guard made else {
+                NSLog("Linea: video failed to create sample")
+                try? FileManager.default.removeItem(at: folder)
+                return
+            }
             let screen = VideoPlayerController(file: file, folder: folder, attachment: ["id": "sample-video", "encryption": ["fileKeyId": "sample"]])
             host.present(screen, animated: false) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -1046,15 +1069,27 @@ enum SampleMovie {
             guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { DispatchQueue.main.async { done(false) }; return }
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 360])
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB, kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 360])
+            guard writer.canAdd(input) else { DispatchQueue.main.async { done(false) }; return }
             writer.add(input)
-            writer.startWriting()
+            guard writer.startWriting() else { DispatchQueue.main.async { done(false) }; return }
             writer.startSession(atSourceTime: .zero)
+            let deadline = CACurrentMediaTime() + 6
             for index in 0..<90 {
-                while !input.isReadyForMoreMediaData { usleep(2000) }
+                while !input.isReadyForMoreMediaData {
+                    guard writer.status == .writing, CACurrentMediaTime() < deadline else {
+                        if writer.status == .writing { writer.cancelWriting() }
+                        DispatchQueue.main.async { done(false) }
+                        return
+                    }
+                    usleep(2000)
+                }
                 var buffer: CVPixelBuffer?
                 CVPixelBufferCreate(kCFAllocatorDefault, 640, 360, kCVPixelFormatType_32ARGB, nil, &buffer)
-                guard let buffer else { continue }
-                CVPixelBufferLockBaseAddress(buffer, [])
+                guard let buffer, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else {
+                    writer.cancelWriting()
+                    DispatchQueue.main.async { done(false) }
+                    return
+                }
                 if let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: 640, height: 360, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
                                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) {
                     let t = CGFloat(index) / 90
@@ -1064,8 +1099,13 @@ enum SampleMovie {
                     context.fillEllipse(in: CGRect(x: 80 + 400 * t, y: 130, width: 100, height: 100))
                 }
                 CVPixelBufferUnlockBaseAddress(buffer, [])
-                adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30))
+                guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 30)) else {
+                    if writer.status == .writing { writer.cancelWriting() }
+                    DispatchQueue.main.async { done(false) }
+                    return
+                }
             }
+            writer.endSession(atSourceTime: CMTime(value: 90, timescale: 30))
             input.markAsFinished()
             writer.finishWriting {
                 DispatchQueue.main.async { done(writer.status == .completed) }

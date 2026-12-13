@@ -3,7 +3,7 @@ import UIKit
 
 /// Brings one attachment for playing: downloads the sealed bytes, has the core check and open them (a small file
 /// at once, a big one chunk by chunk) and leaves the decrypted file in the app's protected temporary area
-/// (`invizent-view-…`, swept at the next start of a chat). The caller removes the folder when it is done.
+/// (`invizent-view-…`, swept at the next start of the app). The caller removes the folder when it is done.
 final class MediaFetch {
     typealias Brought = (folder: URL, file: URL)
     private let small = FileTransfer()

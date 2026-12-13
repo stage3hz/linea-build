@@ -138,7 +138,7 @@ final class AttachmentLoad {
 
 /// Decrypted files while the system shows them: a folder per file under the app's own temporary directory,
 /// protected by the device's passcode key, removed as soon as the preview is closed (and swept at the next start
-/// of a chat, should the app have been stopped in between).
+/// of the app, should the app have been stopped in between).
 enum DecryptedFiles {
     private static let prefix = "invizent-view-"
 
@@ -161,12 +161,17 @@ enum DecryptedFiles {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// Removes whatever an interrupted preview left behind.
-    static func sweep() {
+    /// Automatic cleanup is limited to earlier launches. An explicit clear-cache request has no cutoff.
+    static func sweep(before cutoff: Date? = nil) {
         let manager = FileManager.default
         let names = (try? manager.contentsOfDirectory(atPath: manager.temporaryDirectory.path)) ?? []
         for name in names where name.hasPrefix(prefix) {
-            try? manager.removeItem(at: manager.temporaryDirectory.appendingPathComponent(name))
+            let folder = manager.temporaryDirectory.appendingPathComponent(name)
+            if let cutoff {
+                guard let created = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate,
+                      created < cutoff else { continue }
+            }
+            try? manager.removeItem(at: folder)
         }
     }
 }

@@ -78,7 +78,6 @@ final class ChatAttachments: NSObject, PHPickerViewControllerDelegate, UIDocumen
         self.peerId = peerId
         super.init()
         InlineMedia.shared.use(messenger?.server) // Attachments: photos and files brought inside their rows
-        DispatchQueue.global(qos: .utility).async { DecryptedFiles.sweep() }
     }
 
     // MARK: The composer

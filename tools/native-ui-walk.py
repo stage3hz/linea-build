@@ -27,9 +27,12 @@ CASES = {
 # Run controls separately, outside the count of the eleven previous cases.
 CONTROLS = {
     '314-voice': '-channelsdemo voice',
+    'video-reopen': CASES['35-video-demo'],
     'expanded-reactions': '-demo 1 -chat 1 -chatdemo menu -expandreactions 1 -settheme black',
 }
 EXPECT = {
+    '35-video-demo': 'video frame ready',
+    'video-reopen': 'video frame ready',
     '23-music-player': 'player backdrop ready',
     '312-music-player-cover': 'player backdrop ready',
     '313-music-equalizer': 'player backdrop ready',
@@ -83,8 +86,10 @@ def walk(app, out):
                         '--predicate', 'eventMessage CONTAINS "Linea: "')
         pauses = measurements(log, pid)
         events = [line.partition('Linea: ')[2] for line in log.splitlines() if f'Invizent[{pid}:' in line]
-        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons'))]
-        if name in EXPECT and not any(e.startswith(EXPECT[name]) for e in checks):
+        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons', 'video '))]
+        if any(e.startswith('video failed') for e in checks):
+            missing.append(name + ' (playback failure)')
+        elif name in EXPECT and not any(e.startswith(EXPECT[name]) for e in checks):
             missing.append(name)
         if checks:
             print(name, checks, flush=True)
