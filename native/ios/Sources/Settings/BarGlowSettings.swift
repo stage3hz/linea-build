@@ -50,7 +50,8 @@ final class BarGlowPickerController: UIViewController, UIColorPickerViewControll
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         picker.supportsAlpha = false
-        picker.title = Language.tr("Цвет свечения")
+        let pickerTitle: String = Language.tr("Цвет свечения")
+        picker.title = pickerTitle
         picker.selectedColor = BarGlow.color.flatMap { (hex: String) -> UIColor? in BarGlow.uiColor(hex) } ?? UIColor(hex: BarGlowPickerController.start)
         picker.delegate = self
         addChild(picker)

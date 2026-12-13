@@ -58,6 +58,24 @@ data class ChatRow(
   }
 }
 
+/** Only animate a change of order with unambiguous row IDs and at most four insertions and removals combined. */
+internal fun shouldAnimateChatMove(before: List<ChatRow>, after: List<ChatRow>): Boolean {
+  val limit = 4
+  if (before.isEmpty() || after.isEmpty() || kotlin.math.abs(before.size - after.size) > limit) return false
+  // Typing, read receipts and other content updates usually leave the order alone.
+  if (before.size == after.size) {
+    val updated = after.iterator()
+    if (before.all { it.id == updated.next().id }) return false
+  }
+  // Build each set once. Rebuilding the opposite set for every membership check was quadratic on the UI thread.
+  val oldIds = before.mapTo(HashSet<String>(before.size)) { it.id }
+  val newIds = after.mapTo(HashSet<String>(after.size)) { it.id }
+  if (oldIds.size != before.size || newIds.size != after.size) return false
+  val gone = oldIds.count { it !in newIds }
+  val came = newIds.count { it !in oldIds }
+  return gone + came <= limit
+}
+
 /** Theme colours as ARGB ints. */
 data class ChatPalette(
   val text: Int, val muted: Int, val subtle: Int, val accent: Int, val onAccent: Int,

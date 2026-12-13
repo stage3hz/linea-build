@@ -219,11 +219,7 @@ class ChatListView(context: Context) : FrameLayout(context) {
    *  change places, the rows on screen slide from where they stood and the new ones fade in. The tops of the rows on
    *  screen by id, or null when nothing should move. */
   private fun movable(next: List<ChatRow>): Map<String, Int>? {
-    if (motionOff || !isAttachedToWindow || rows.isEmpty() || next.isEmpty()) return null
-    val oldIds = rows.map { it.id }; val newIds = next.map { it.id }
-    if (oldIds == newIds || oldIds.toSet().size != oldIds.size || newIds.toSet().size != newIds.size) return null
-    val gone = oldIds.count { it !in newIds.toSet() }; val came = newIds.count { it !in oldIds.toSet() }
-    if (gone + came > 4) return null
+    if (!isAttachedToWindow || motionOff || !shouldAnimateChatMove(rows, next)) return null
     val tops = HashMap<String, Int>()
     for (index in 0 until list.childCount) {
       val child = list.getChildAt(index) as? ChatRowView ?: continue

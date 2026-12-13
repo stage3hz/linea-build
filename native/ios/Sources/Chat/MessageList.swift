@@ -1574,7 +1574,9 @@ final class MsgListView: UIView, UITableViewDataSource, UITableViewDelegate, UIG
     let next = Array(oldestFirst.reversed())
     if next == rows { return }
     let sameOrder = next.count == rows.count && zip(next, rows).allSatisfy { $0.key == $1.key }
-    let sameHeights = sameOrder && zip(next, rows).allSatisfy { $0 == $1 || layout($0).height == layout($1).height }
+    // Both versions share a cache key. Look up the old height first, so the new layout stays
+    // cached for the visible cell instead of measuring the same text again.
+    let sameHeights = sameOrder && zip(rows, next).allSatisfy { $0 == $1 || layout($0).height == layout($1).height }
     // A message of your own takes the list to its end, wherever it was scrolled to.
     let ownNew = !rows.isEmpty && (next.first.map { $0.mine && $0.key != rows.first?.key } ?? false)
     arrivals.take(next) // ChatLook: which rows are new and slide in
@@ -1583,6 +1585,8 @@ final class MsgListView: UIView, UITableViewDataSource, UITableViewDelegate, UIG
     if sameHeights {
       for cell in table.visibleCells {
         guard let rowCell = cell as? MsgRowCell, let path = table.indexPath(for: cell), path.row < rows.count else { continue }
+        // Flash, playback progress and downloads have their own targeted redraws.
+        guard rowCell.canvas.row != rows[path.row] else { continue }
         rowCell.canvas.flash = !flashKey.isEmpty && rows[path.row].key == flashKey
         rowCell.canvas.mediaState = mediaState?.key == rows[path.row].key ? mediaState : nil
         rowCell.show(rows[path.row], palette, fontSize, layout(rows[path.row]), revealed.contains(rows[path.row].key))

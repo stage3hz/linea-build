@@ -1,4 +1,3 @@
-import CoreImage
 import CoreText
 import UIKit
 
@@ -410,18 +409,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         guard panelShown != nil else { return }
         let width = view.bounds.width, height = view.bounds.height
         let listHeight = panelList.systemLayoutSizeFitting(CGSize(width: width - 20, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
-        let head: CGFloat = 10 + 4 + 8 + (8 + ceil(UIFont.systemFont(ofSize: 15, weight: .semibold).lineHeight) + 8 + 2) + 6
-        let tall = min(height * 0.66, head + listHeight + view.safeAreaInsets.bottom + 8)
+        let tabLine = ceil(UIFont.systemFont(ofSize: 15, weight: .semibold).lineHeight)
+        let tabTall: CGFloat = tabLine + 18 // 8 above, 8 below and a 2-point underline
+        let listTop: CGFloat = 22 + tabTall + 6
+        let tall = min(height * 0.66, listTop + listHeight + view.safeAreaInsets.bottom + 8)
         panel.frame = CGRect(x: 0, y: height - tall, width: width, height: tall)
         grabber.frame = CGRect(x: (width - 36) / 2, y: 10, width: 36, height: 4)
         let tabWidth = (width - 24) / 2
-        let tabTall = 8 + ceil(UIFont.systemFont(ofSize: 15, weight: .semibold).lineHeight) + 8 + 2
         for index in 0..<2 {
             panelTabs[index].frame = CGRect(x: 12 + CGFloat(index) * tabWidth, y: 22, width: tabWidth, height: tabTall)
             panelTabWords[index].frame = CGRect(x: 0, y: 0, width: tabWidth, height: tabTall - 2)
             panelTabLines[index].frame = CGRect(x: 0, y: tabTall - 2, width: tabWidth, height: 2)
         }
-        let listTop = 22 + tabTall + 6
         panelScroll.frame = CGRect(x: 0, y: listTop, width: width, height: max(0, tall - listTop - view.safeAreaInsets.bottom - 8))
         panelList.frame = CGRect(x: 10, y: 0, width: width - 20, height: listHeight)
         panelScroll.contentSize = CGSize(width: width, height: listHeight)
@@ -602,39 +601,34 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         paintBackdrop(track)
     }
 
-    private static let blurContext = CIContext(options: nil)
+    private var backdropWork: DispatchWorkItem?
+    private var backdropGeneration = 0
 
     /// The cover, blurred as with `blurRadius={70}` across the page (worked on a small copy).
     private func paintBackdrop(_ track: MusicTrack) {
-        let picture = MusicCovers.image(track)
-        let mark = track.id + (picture == nil ? "" : "+")
-        if mark == backdropTrack { return }
-        backdropTrack = mark
-        guard let picture else {
-            backdrop.image = nil
-            backdrop.isHidden = true
-            veil.isHidden = true
-            ambient.isHidden = false
-            return
-        }
-        ambient.isHidden = true
-        backdrop.isHidden = false
-        veil.isHidden = false
-        backdrop.image = PlayerViewController.blurred(picture, pageWidth: max(view.bounds.width, 320)) ?? picture
-    }
-
-    private static func blurred(_ picture: UIImage, pageWidth: CGFloat) -> UIImage? {
+        // Playback ticks need no image lookup. A newly downloaded cover invalidates the track in coverArrived.
+        guard track.id != backdropTrack else { return }
+        backdropTrack = track.id
+        backdropWork?.cancel()
+        backdropWork = nil
+        backdropGeneration &+= 1
+        let generation = backdropGeneration
+        backdrop.image = nil
+        backdrop.isHidden = true
+        veil.isHidden = true
+        ambient.isHidden = false
+        guard let picture = MusicCovers.image(track) else { return }
+        let pageWidth = max(view.bounds.width, 320)
         let side: CGFloat = 160
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { (_: UIGraphicsImageRendererContext) -> Void in
-            picture.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        backdropWork = SoftImage.blur(picture, radius: 70 * side / pageWidth, squareSide: side) { [weak self] image in
+            // Also protects A → B → A when the first render has already posted its result.
+            guard let self, self.backdropGeneration == generation, self.player.current?.id == track.id else { return }
+            self.backdropWork = nil
+            self.backdrop.image = image ?? picture
+            self.backdrop.isHidden = false
+            self.veil.isHidden = false
+            self.ambient.isHidden = true
         }
-        guard let input = CIImage(image: small), let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(Double(70 * side / pageWidth), forKey: kCIInputRadiusKey)
-        guard let output = filter.outputImage?.cropped(to: input.extent), let made = blurContext.createCGImage(output, from: input.extent) else { return nil }
-        return UIImage(cgImage: made)
     }
 }
 

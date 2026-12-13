@@ -1,4 +1,3 @@
-import CoreImage
 import QuickLook
 import UIKit
 
@@ -37,7 +36,7 @@ final class InlineMedia {
     private var blurredPreviews: [String: UIImage] = [:]
     /// Rows whose photo was asked for once: one that was stopped or failed is not asked for again by itself.
     private var tried = Set<String>()
-    private lazy var imageContext = CIContext(options: nil)
+    private var previewJobs: [String: (id: UUID, work: DispatchWorkItem)] = [:]
 
     private init() {}
 
@@ -50,6 +49,8 @@ final class InlineMedia {
         pictures = [:]
         pictureOrder = []
         files = [:]
+        for job in previewJobs.values { job.work.cancel() }
+        previewJobs.removeAll()
         blurredPreviews = [:]
         tried = []
         server = next
@@ -157,15 +158,18 @@ final class InlineMedia {
         }
         load.start { [weak self, weak load] (result: Result<Data, FileCore.Failure>) -> Void in
             guard let self, let load, self.loads[key] === load else { return }
-            self.loads[key] = nil
             switch result {
             case .failure:
+                self.loads[key] = nil
                 self.set(key, Entry(status: .failed, progress: 0, words: ""))
             case .success(let data):
                 if photo {
                     DispatchQueue.global(qos: .userInitiated).async {
                         let made = InlineMedia.decode(data)
                         DispatchQueue.main.async {
+                            // A cancelled download, retry or account switch also invalidates in-flight decoding.
+                            guard self.loads[key] === load else { return }
+                            self.loads[key] = nil
                             guard let made else {
                                 self.set(key, Entry(status: .failed, progress: 0, words: ""))
                                 return
@@ -175,6 +179,7 @@ final class InlineMedia {
                         }
                     }
                 } else {
+                    self.loads[key] = nil
                     let kept = data.count <= InlineMedia.keepFileBytes
                     if kept { self.files[key] = data }
                     self.set(key, Entry(status: kept ? .ready : .idle, progress: kept ? 1 : 0, words: ""))
@@ -185,6 +190,8 @@ final class InlineMedia {
     }
 
     private func keep(_ image: UIImage, _ key: String) {
+        previewJobs.removeValue(forKey: key)?.work.cancel()
+        blurredPreviews[key] = nil
         pictures[key] = image
         pictureOrder.removeAll { $0 == key }
         pictureOrder.append(key)
@@ -209,17 +216,22 @@ final class InlineMedia {
 
     /// The small picture of a photo, blurred as the reference shows it until the photo is here (`blurRadius 12`
     /// at the size of the tile).
-    func blurred(_ key: String, small: UIImage, width: CGFloat) -> UIImage {
+    /// While a job is pending draw only the plate and progress, never a sharp thumbnail.
+    func blurred(_ key: String, small: UIImage, width: CGFloat) -> UIImage? {
         if let hit = blurredPreviews[key] { return hit }
-        guard let source = CIImage(image: small), let filter = CIFilter(name: "CIGaussianBlur") else { return small }
-        let radius = max(1, 12 * source.extent.width / max(1, width))
-        filter.setValue(source.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(radius, forKey: kCIInputRadiusKey)
-        guard let output = filter.outputImage?.cropped(to: source.extent), let made = imageContext.createCGImage(output, from: source.extent) else { return small }
-        let image = UIImage(cgImage: made)
-        if blurredPreviews.count > 80 { blurredPreviews.removeAll() }
-        blurredPreviews[key] = image
-        return image
+        guard previewJobs[key] == nil else { return nil }
+        let radius = max(1, 12 * small.size.width * small.scale / max(1, width))
+        let id = UUID()
+        let work = SoftImage.blur(small, radius: radius) { [weak self] image in
+            guard let self, self.previewJobs[key]?.id == id else { return }
+            self.previewJobs[key] = nil
+            guard let image else { return }
+            if self.blurredPreviews.count >= 80 { self.blurredPreviews.removeAll() }
+            self.blurredPreviews[key] = image
+            NotificationCenter.default.post(name: InlineMedia.changed, object: key)
+        }
+        previewJobs[key] = (id, work)
+        return nil
     }
 
     /// «44 Б · PDF»: the size, then the name's ending in capitals (FileBubble).
@@ -328,7 +340,7 @@ enum InlineMediaArt {
         UIBezierPath(roundedRect: box, cornerRadius: radius).addClip()
         context.setFillColor(plate.cgColor)
         context.fill(box)
-        let shown: UIImage? = full ?? small.map { InlineMedia.shared.blurred(row.key, small: $0, width: box.width) }
+        let shown: UIImage? = full ?? small.flatMap { InlineMedia.shared.blurred(row.key, small: $0, width: box.width) }
         if let image = shown, image.size.width > 0, image.size.height > 0 {
             let scale = max(box.width / image.size.width, box.height / image.size.height)
             let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)

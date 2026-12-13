@@ -51,8 +51,11 @@ final class UpdateGate: NSObject {
         #if targetEnvironment(simulator)
         if let demo = UserDefaults.standard.string(forKey: "updatedemo"), !demo.isEmpty {
             let now = Date().timeIntervalSince1970 * 1000
+            let releasedAt = now - 2 * 3_600_000
+            let remainingMinutes: Int = (2 * 24 + 14) * 60 + 5
+            let requiredAt = now + Double(remainingMinutes) * 60_000
             info = Info(version: "9.0.0", minVersion: demo == "required" ? "9.0.0" : nil, page: "https://github.com/stage3hz/linea-build/releases",
-                        releasedAt: now - 2 * 3_600_000, requiredAt: now + (2 * 86_400_000 + 14 * 3_600_000 + 5 * 60_000), clockOffset: 0)
+                        releasedAt: releasedAt, requiredAt: requiredAt, clockOffset: 0)
             // Once the app's window is on screen.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.publish(dismissed: false) }
             return

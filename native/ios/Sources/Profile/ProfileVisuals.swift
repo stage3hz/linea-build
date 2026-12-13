@@ -1,4 +1,3 @@
-import CoreImage
 import UIKit
 
 // What the top of a profile is made of (the reference's music/MusicAmbient.tsx, platina/Decor.tsx ProfileBanner,
@@ -19,6 +18,8 @@ final class ProfileBannerView: UIView {
     private let body = UIView()
     private let photo = UIImageView()
     private let blurred = UIImageView()
+    private weak var blurSource: UIImage?
+    private var blurWork: DispatchWorkItem?
     private let blurredMask = CAGradientLayer()
     private let video = LoopVideoView()
     private let liveBlur = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
@@ -62,7 +63,10 @@ final class ProfileBannerView: UIView {
 
     required init?(coder: NSCoder) { return nil }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
+    deinit {
+        blurWork?.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     /// `local`: a photo or a video picked on this device and not uploaded yet (the «так будет выглядеть» preview).
     func show(_ look: PersonLook, base: String, preview: Bool = false, localPicture: UIImage? = nil, localVideo: URL? = nil) {
@@ -84,7 +88,6 @@ final class ProfileBannerView: UIView {
         let motion = Motion.enabled && NetQuality.shared.tier == "fast"
         body.backgroundColor = Theme.surface2
         photo.isHidden = true
-        blurred.isHidden = true
         video.isHidden = true
         liveBlur.isHidden = true
         ambient.isHidden = true
@@ -98,7 +101,6 @@ final class ProfileBannerView: UIView {
         } else if let localPicture {
             photo.image = localPicture
             photo.isHidden = false
-            if soft { blurred.image = ProfileBannerView.blur(localPicture); blurred.isHidden = false }
             hasContent = true
         } else if !look.bannerId.isEmpty && look.bannerKind == "video" && motion {
             playing = AvatarMedia.shared.video(id: look.bannerId, base: base)
@@ -111,7 +113,6 @@ final class ProfileBannerView: UIView {
             let picture = look.bannerKind == "video" ? nil : AvatarMedia.shared.image(id: look.bannerId, base: base, pixels: pixels, animated: Motion.feature("gif"))
             photo.image = picture
             photo.isHidden = picture == nil
-            if let picture, soft { blurred.image = ProfileBannerView.blur(picture); blurred.isHidden = false }
             if picture?.images != nil { photo.startAnimating() }
             hasContent = true
         } else if !look.bannerPreset.isEmpty && AvatarCatalog.banners.contains(where: { $0.id == look.bannerPreset }) {
@@ -121,26 +122,30 @@ final class ProfileBannerView: UIView {
         } else {
             hasContent = false
         }
+        if photo.isHidden { photo.image = nil }
+        updateEdges(soft ? photo.image : nil)
         video.play(playing)
         isHidden = !hasContent
         layer.mask = preview ? nil : fadeMask
         setNeedsLayout()
     }
 
-    /// The reference's `blurRadius={22}` copy for the soft edges.
-    private static var blurs: [Int: UIImage] = [:]
-    static func blur(_ picture: UIImage) -> UIImage? {
-        let key = picture.hash
-        if let hit = blurs[key] { return hit }
-        let still = picture.images?.first ?? picture
-        guard let input = CIImage(image: still), let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(22, forKey: kCIInputRadiusKey)
-        guard let output = filter.outputImage?.cropped(to: input.extent), let made = CIContext().createCGImage(output, from: input.extent) else { return nil }
-        let image = UIImage(cgImage: made)
-        if blurs.count > 8 { blurs.removeAll() }
-        blurs[key] = image
-        return image
+    /// Repeated refreshes for the same picture share this view's pending job or finished edges.
+    /// A different picture, a video or an empty profile immediately removes both old layers.
+    private func updateEdges(_ picture: UIImage?) {
+        if let picture, blurSource === picture { return }
+        blurWork?.cancel()
+        blurWork = nil
+        blurSource = picture
+        blurred.image = nil
+        blurred.isHidden = true
+        guard let picture else { return }
+        blurWork = SoftImage.blur(picture, radius: 22) { [weak self, weak picture] result in
+            guard let self, let picture, self.blurSource === picture else { return }
+            self.blurWork = nil
+            self.blurred.image = result
+            self.blurred.isHidden = result == nil
+        }
     }
 
     override func layoutSubviews() {

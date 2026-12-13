@@ -3,6 +3,7 @@ package com.linea.messenger
 import com.linea.messenger.app.Messenger
 import com.linea.messenger.chatactions.ChatListActions
 import com.linea.messenger.chats.ChatRow
+import com.linea.messenger.chats.shouldAnimateChatMove
 import com.linea.messenger.chatsplus.CallLog
 import com.linea.messenger.chatsplus.CallRecord
 import com.linea.messenger.chatsplus.ChatFolderStore
@@ -32,6 +33,26 @@ class ChatsPlusRulesTest {
   private val moscow = ZoneId.of("Europe/Moscow")
   /** Saturday 21 November 2026, 12:00 in Moscow. */
   private val now = Instant.parse("2026-11-21T09:00:00Z")
+
+  @Test fun chatMovesNeedUniqueIdsAndAtMostFourInsertionsAndRemovalsTogether() {
+    fun rows(vararg ids: String) = ChatRow.parse(ids.map { mapOf("id" to it) })
+    val before = rows("a", "b", "c")
+    assertFalse(shouldAnimateChatMove(emptyList(), before))
+    assertFalse(shouldAnimateChatMove(before, emptyList()))
+    assertFalse(shouldAnimateChatMove(before, before.map { it.copy(activity = true) }))
+    assertFalse(shouldAnimateChatMove(rows("a", "a", "c"), before))
+    assertFalse(shouldAnimateChatMove(before, rows("c", "c", "a")))
+    assertTrue(shouldAnimateChatMove(before, rows("b", "a", "c")))
+    assertTrue(shouldAnimateChatMove(before, rows("c", "d", "e")))
+    assertFalse(shouldAnimateChatMove(before, rows("c", "d", "e", "f")))
+    assertFalse(shouldAnimateChatMove(before, rows("a", "b", "c", "d", "e", "f", "g", "h")))
+  }
+
+  @Test fun aNewMessageCanMoveTheLastChatToTheTopOfALongList() {
+    val sample = ChatRow.parse(listOf(mapOf("id" to "first"))).single()
+    val rows = List(500) { sample.copy(id = it.toString()) }
+    assertTrue(shouldAnimateChatMove(rows, listOf(rows.last()) + rows.dropLast(1)))
+  }
 
   @Test fun theTitleSaysWhatTheConnectionDoes() {
     assertEquals(ChatListStatus.Title.CHATS, ChatListStatus.title("connected", true, updating = false))

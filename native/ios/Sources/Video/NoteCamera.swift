@@ -206,7 +206,8 @@ final class NoteCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         var upright: CGFloat?
         if let connection = videoOutput.connection(with: .video) { upright = orient(connection, key: "output|" + id, mirrored: mirrored) }
         if let preview = previewLayer.connection {
-            for angle in [upright ?? 90, 90] where preview.isVideoRotationAngleSupported(angle) {
+            let angles: [CGFloat] = [upright ?? 90, 90]
+            for angle in angles where preview.isVideoRotationAngleSupported(angle) {
                 preview.videoRotationAngle = angle
                 break
             }
@@ -253,7 +254,8 @@ final class NoteCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         var upright: CGFloat?
         if let connection = camera.dataConnection { upright = orient(connection, key: "output|" + id, mirrored: mirrored) }
         if let preview = camera.previewConnection {
-            for angle in [upright ?? 90, 90] where preview.isVideoRotationAngleSupported(angle) {
+            let angles: [CGFloat] = [upright ?? 90, 90]
+            for angle in angles where preview.isVideoRotationAngleSupported(angle) {
                 preview.videoRotationAngle = angle
                 break
             }

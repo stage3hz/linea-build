@@ -73,6 +73,7 @@ final class MusicCoverView: UIView {
         CATransaction.commit()
         note.frame = bounds
         picture.frame = bounds
+        guard !note.isHidden else { return }
         let glyph = look == .list ? "musical-note" : (source == "local" ? "musical-note" : "musical-notes")
         note.image = IonIcon.image(glyph, size: look == .list ? 25 : max(22, size * 0.31))
     }
@@ -91,6 +92,9 @@ final class MusicCoverView: UIView {
 
     private var shownTrack: MusicTrack?
     func bind(_ track: MusicTrack?) {
+        // Mini and full players receive progress ticks every 400 ms. An image arriving later calls show directly.
+        if let track, let previous = shownTrack, previous.id == track.id,
+           previous.source == track.source, previous.artworkUrl == track.artworkUrl { return }
         shownTrack = track
         show(track)
     }

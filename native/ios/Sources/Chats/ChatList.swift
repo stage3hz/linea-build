@@ -666,7 +666,7 @@ final class ChatListView: UIView, UITableViewDataSource, UITableViewDelegate {
     if !(sameOrder && sameHeights) && heldBack(next) { return }
     waitingRows = nil
     // ChatsPlus: a chat that moves up (a new message, a pin) slides to its place instead of jumping.
-    if moveSmoothly(to: next) { return }
+    if !sameOrder && moveSmoothly(to: next) { return }
     rows = next
     if !sameOrder || !sameHeights { table.reloadData(); return }
     // Same chats in the same order: only the rows on screen that changed are redrawn, the scroll stays where it is.

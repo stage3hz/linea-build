@@ -1,9 +1,15 @@
+import ImageIO
 import UIKit
 
 /// The covers of tracks: fetched once over HTTPS (no cookies, no cache on disk) and kept in memory.
 enum MusicCovers {
     static let ready = Notification.Name("invizent.music.cover")
-    private static let cache = NSCache<NSString, UIImage>()
+    private static let cache: NSCache<NSString, UIImage> = {
+        let images = NSCache<NSString, UIImage>()
+        // Account for the decoded pixels, not the size of the compressed download.
+        images.totalCostLimit = 48 * 1024 * 1024
+        return images
+    }()
     /// Covers drawn in code (the simulator's samples), by track id.
     static var drawn: [String: UIImage] = [:]
     private static var busy = Set<String>()
@@ -17,6 +23,20 @@ enum MusicCovers {
         return URLSession(configuration: config)
     }()
 
+    /// Decode on the URL session's worker queue, ahead of both the first draw and the tab bar's colour sampling.
+    /// The full player displays a cover at up to 460 pt. Even at 3x it needs at most 1380 pixels per side.
+    private static func decode(_ data: Data) -> CGImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1380,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
     /// The cover when it is already here; otherwise nil, and `ready` is posted (object: the track's id) once it is.
     static func image(_ track: MusicTrack) -> UIImage? {
         if let made = drawn[track.id] { return made }
@@ -25,15 +45,19 @@ enum MusicCovers {
         let id = track.id
         busy.insert(id)
         session.dataTask(with: url) { data, response, _ in
-            var picture: UIImage?
-            if let data, data.count <= 8 * 1024 * 1024, (response as? HTTPURLResponse)?.statusCode == 200 { picture = UIImage(data: data) }
+            let pixels: CGImage?
+            if let data, data.count <= 8 * 1024 * 1024, (response as? HTTPURLResponse)?.statusCode == 200 {
+                pixels = decode(data)
+            } else {
+                pixels = nil
+            }
             DispatchQueue.main.async {
                 busy.remove(id)
-                guard let picture else {
+                guard let pixels else {
                     failed.insert(id)
                     return
                 }
-                cache.setObject(picture, forKey: id as NSString)
+                cache.setObject(UIImage(cgImage: pixels), forKey: id as NSString, cost: pixels.bytesPerRow * pixels.height)
                 NotificationCenter.default.post(name: ready, object: id)
             }
         }.resume()

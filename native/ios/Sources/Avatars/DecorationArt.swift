@@ -1,4 +1,3 @@
-import CoreImage
 import UIKit
 
 /// Painted art around a round avatar (the reference's platina/Decorations.tsx `DecorationArt`): the still picture
@@ -11,7 +10,12 @@ final class DecorationArtView: UIView {
         didSet { if live != oldValue { built = .zero; setNeedsLayout() } }
     }
     private var built = CGSize.zero
-    private static var glows: [String: UIImage] = [:]
+    private static let glows: NSCache<NSString, UIImage> = {
+        let images = NSCache<NSString, UIImage>()
+        images.totalCostLimit = 8 * 1024 * 1024
+        return images
+    }()
+    private var glowWork: DispatchWorkItem?
 
     init(decoration: AvatarCatalog.Decoration) {
         self.decoration = decoration
@@ -22,7 +26,10 @@ final class DecorationArtView: UIView {
 
     required init?(coder: NSCoder) { return nil }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
+    deinit {
+        glowWork?.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     @objc private func back() { built = .zero; setNeedsLayout() }
 
@@ -35,15 +42,17 @@ final class DecorationArtView: UIView {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.size != built else { return }
         built = bounds.size
+        glowWork?.cancel()
+        glowWork = nil
         layer.sublayers?.forEach { $0.removeFromSuperlayer() }
         guard let picture = AvatarCatalog.picture(decoration) else { return }
         let size = bounds.width
         let box = CGRect(x: 0, y: 0, width: size, height: size)
 
-        if live && !decoration.glow.isEmpty, let glow = DecorationArtView.glowPicture(picture, color: decoration.glow, size: size) {
+        if live && !decoration.glow.isEmpty {
             let layerGlow = CALayer()
             layerGlow.frame = box
-            layerGlow.contents = glow.cgImage
+            fillGlow(layerGlow, picture: picture, size: size)
             layerGlow.contentsGravity = .resizeAspect
             layerGlow.opacity = 0.2
             layer.addSublayer(layerGlow)
@@ -139,22 +148,21 @@ final class DecorationArtView: UIView {
         }
     }
 
-    /// The art's silhouette in one colour, blurred (`blurRadius` max(4, 5% of the art)), made once per size.
-    private static func glowPicture(_ picture: UIImage, color: String, size: CGFloat) -> UIImage? {
-        let key = "\(color)@\(Int(size))@\(picture.hash)"
-        if let hit = glows[key] { return hit }
-        let side = CGSize(width: size, height: size)
-        let tinted = UIGraphicsImageRenderer(size: side).image { (context: UIGraphicsImageRendererContext) -> Void in
-            picture.draw(in: CGRect(origin: .zero, size: side))
-            lookColor(color).setFill()
-            context.fill(CGRect(origin: .zero, size: side), blendMode: .sourceIn)
+    /// The sharp frame is drawn immediately. A resize or reuse replaces the glow layer,
+    /// so a late render can never paint the new frame. Only bundled art enters this cache.
+    private func fillGlow(_ glow: CALayer, picture: UIImage, size: CGFloat) {
+        let scale = traitCollection.displayScale
+        let side = max(1, (size * scale).rounded())
+        let key = "\(decoration.file)@\(decoration.glow)@\(side)@\(scale)" as NSString
+        if let cached = Self.glows.object(forKey: key) {
+            glow.contents = cached.cgImage
+            return
         }
-        guard let input = CIImage(image: tinted), let blur = CIFilter(name: "CIGaussianBlur") else { return tinted }
-        blur.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
-        blur.setValue(max(4, size * 0.05) * tinted.scale / 2, forKey: kCIInputRadiusKey)
-        guard let output = blur.outputImage?.cropped(to: input.extent), let made = CIContext().createCGImage(output, from: input.extent) else { return tinted }
-        let image = UIImage(cgImage: made, scale: tinted.scale, orientation: .up)
-        glows[key] = image
-        return image
+        let radius = max(4, size * 0.05) * scale / 2
+        glowWork = SoftImage.blur(picture, radius: radius, squareSide: side, tint: lookColor(decoration.glow)) { [weak glow] image in
+            guard let image, let cg = image.cgImage else { return }
+            DecorationArtView.glows.setObject(image, forKey: key, cost: cg.bytesPerRow * cg.height)
+            glow?.contents = cg
+        }
     }
 }
