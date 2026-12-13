@@ -69,8 +69,31 @@ jobs:
           else
             TARGET=x86_64-apple-ios
           fi
-          which protoc || brew install protobuf
-          which xcodegen || brew install xcodegen
+          if [ "$ARCH" = x86_64 ]; then
+            # Intel Homebrew builds cmake, protobuf and XcodeGen from source on this image.
+            # Use pinned upstream tools so this job measures the app on Xcode 26.3.
+            BIN="$RUNNER_TEMP/ios-tools"
+            mkdir -p "$BIN"
+            curl -fsSL --retry 3 -o "$BIN/protoc.zip" https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protoc-36.2-osx-x86_64.zip
+            curl -fsSL --retry 3 -o "$BIN/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+            (
+              cd "$BIN"
+              echo '228cc7add4616cc14ca5e80dee83209d44449a7aee95a914ae748fa374efb078  protoc.zip' | shasum -a 256 -c -
+              echo '4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  xcodegen.zip' | shasum -a 256 -c -
+              unzip -q protoc.zip -d protobuf
+              unzip -q xcodegen.zip -d generator
+            )
+            GENERATOR=$(find "$BIN/generator" -type f -name xcodegen -print -quit)
+            test -f "$GENERATOR"
+            chmod +x "$BIN/protobuf/bin/protoc" "$GENERATOR"
+            export PATH="$BIN/protobuf/bin:$(dirname "$GENERATOR"):$PATH"
+            export PROTOC_INCLUDE="$BIN/protobuf/include"
+            protoc --version
+            command -v xcodegen
+          else
+            which protoc || brew install protobuf
+            which xcodegen || brew install xcodegen
+          fi
           native/ios/build-core.sh "$TARGET"
           cd native/ios
           xcodegen generate
