@@ -41,14 +41,14 @@ final class ChatLookConnection {
     func words(_ messenger: Messenger?) -> String? {
         #if targetEnvironment(simulator)
         if let demo = UserDefaults.standard.string(forKey: "chatlookline") {
-            return demo == "offline" ? "ожидание сети…" : demo == "connecting" ? "соединение…" : nil
+            return demo == "offline" ? "Нет сети" : demo == "connecting" ? "Подключение…" : nil
         }
         #endif
         guard let messenger, UIApplication.shared.applicationState != .background else { return nil }
         start()
         let line = messenger.live.line
+        if !networkUp { return "Нет сети" }
         if line == "connected" { return nil }
-        if !networkUp { return "ожидание сети…" }
-        return "соединение…"
+        return "Подключение…"
     }
 }

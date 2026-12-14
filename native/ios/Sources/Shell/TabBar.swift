@@ -436,7 +436,7 @@ private final class TabIconView: UIView {
     isUserInteractionEnabled = false
     image.contentMode = .center
     addSubview(image)
-    words.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .systemFont(ofSize: 10, weight: .semibold))
+    words.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .systemFont(ofSize: 12, weight: .semibold))
     words.textAlignment = .center
     words.adjustsFontSizeToFitWidth = true
     words.minimumScaleFactor = 0.75

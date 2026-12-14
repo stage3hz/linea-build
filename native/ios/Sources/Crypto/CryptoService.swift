@@ -16,6 +16,7 @@ final class CryptoService {
     private let vault: Vault
     private let server: Server
     private let queue = DispatchQueue(label: "invizent.crypto", qos: .userInitiated)
+    private let first = CryptoFirstLane()
     private var handle: OpaquePointer?
     private var host = InvizentHost()
 
@@ -68,19 +69,30 @@ final class CryptoService {
 
     /// Runs one operation (names and arguments: the core's `e2ee::dispatch`); the answer comes on the main queue.
     func call(_ op: String, _ args: [Any] = [], done: @escaping (Result<Any, CryptoFailure>) -> Void) {
-        queue.async { [self] in
-            let result = callNow(op, args)
-            DispatchQueue.main.async { done(result) }
-        }
+        run({ $0.callNow(op, args) }, done: done)
     }
 
     /// The same on the service's own queue, for work that chains several operations. Never call on the main queue.
     func run<T>(_ work: @escaping (CryptoService) -> T, done: @escaping (T) -> Void) {
         queue.async { [self] in
+            first.drain()
             let result = work(self)
             DispatchQueue.main.async { done(result) }
         }
     }
+
+    /// Call signals go before ordinary queued work, but still use the same serial Rust handle.
+    /// An in-flight crypto operation cannot be preempted. The bounded drain gives ordinary work a turn.
+    func runFirst<T>(_ work: @escaping (CryptoService) -> T, done: @escaping (T) -> Void) {
+        first.add { [self] in
+            let result = work(self)
+            DispatchQueue.main.async { done(result) }
+        }
+        queue.async { [self] in first.drain() }
+    }
+
+    /// On the service queue, between complete Rust calls only.
+    func yieldToFirst() { first.drain() }
 
     /// Offline: what the core's `loadCache` gives (the vault's copy of the chat list or of a chat's page), read at
     /// once on the caller's queue (never the main one) instead of waiting behind network work on the service's

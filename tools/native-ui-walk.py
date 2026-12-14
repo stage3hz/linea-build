@@ -32,6 +32,8 @@ CONTROLS = {
     'reply-preview-parity': CASES['175-chatlook-reply'] + ' -replypreviewcheck 1',
     'music-progress-isolation': CASES['23-music-player'] + ' -musicprogresscheck 1 -perfmetrics 1',
     'expanded-reactions': '-demo 1 -chat 1 -chatdemo menu -expandreactions 1 -settheme black',
+    'pulse-controls': '-demo 1 -chat 1 -pulsecheck 1',
+    'pulse-navigation': '-demo 1',
 }
 EXPECT = {
     '35-video-demo': 'video frame ready',
@@ -45,6 +47,7 @@ EXPECT = {
     'reply-preview-parity': 'reply preview parity 9/9',
     'music-progress-isolation': 'music progress isolation 20/20',
     'expanded-reactions': 'reaction buttons 7 to 42',
+    'pulse-controls': 'pulse controls 4/4',
 }
 
 
@@ -103,7 +106,7 @@ def walk(app, out):
                         '--predicate', 'eventMessage CONTAINS "Linea: "')
         pauses = measurements(log, pid)
         events = [line.partition('Linea: ')[2] for line in log.splitlines() if f'Invizent[{pid}:' in line]
-        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons', 'video ', 'saved search ready', 'reply preview parity', 'music progress isolation', 'frame callbacks'))]
+        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons', 'video ', 'saved search ready', 'reply preview parity', 'music progress isolation', 'frame callbacks', 'pulse controls'))]
         if any(e.startswith('video failed') for e in checks):
             missing.append(name + ' (playback failure)')
         elif name in EXPECT and not any(e.startswith(EXPECT[name]) for e in checks):

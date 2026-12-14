@@ -322,6 +322,7 @@ final class ChatLookScreen: NSObject {
         namePill.frame = CGRect(x: pillX, y: y, width: pillWidth, height: side)
         namePill.shape(radius: 22)
         namePill.accessibilityLabel = "Профиль " + (heading.text ?? name)
+        namePill.accessibilityValue = hasStatus ? status.text : nil
 
         let inner = pillWidth - 36
         let shownName = min(nameWidth - emojiWidth, inner - emojiWidth)

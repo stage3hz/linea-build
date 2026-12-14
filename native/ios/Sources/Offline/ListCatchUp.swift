@@ -100,6 +100,7 @@ final class ListCatchUp {
     static func sync(_ crypto: CryptoService, chatId: String, deep: Bool) -> Outcome {
         var pass = 0
         while true {
+            crypto.yieldToFirst()
             switch crypto.callNow("sync", [chatId, pages]) {
             case .success: return .synced
             case .failure(let failure):
@@ -120,42 +121,69 @@ extension Messenger {
         let state = catchUp
         if state.busy { state.again = list; return }
         state.busy = true
-        crypto.run({ (crypto: CryptoService) -> Void in
+        crypto.run({ (_: CryptoService) -> [String] in
             let now = Date()
-            let targets = ListCatchUp.targets(list, skip: { (chatId: String, id: Int) -> Bool in
+            return ListCatchUp.targets(list, skip: { (chatId: String, id: Int) -> Bool in
                 if state.caughtUp[chatId] == id { return true }
                 if let entry = state.tried[chatId], entry.id == id, now.timeIntervalSince(entry.at) < ListCatchUp.retryAfter { return true }
                 return false
             })
-            var deep = ListCatchUp.deepChats
-            for chatId in targets {
-                guard let chat = list.first(where: { $0.id == chatId }), let last = chat.chat["lastMessage"] as? [String: Any] else { continue }
-                let id = ListCatchUp.number(last["id"])
-                state.tried[chatId] = (id: id, at: Date())
-                let outcome = ListCatchUp.sync(crypto, chatId: chatId, deep: deep > 0)
-                if outcome == .network { return }
-                if outcome != .synced, deep > 0 { deep -= 1 }
-                var opened = true
-                var shown: [String: Any]
-                if case .success(let value) = crypto.callNow("preview", [last]), let made = value as? [String: Any] {
-                    shown = made
-                } else {
-                    shown = ListCatchUp.placeholder(last)
-                    opened = false
-                }
-                // Only a full sync and a preview that ran without an exception are this device's verdict.
-                if outcome == .synced && opened {
-                    state.caughtUp[chatId] = id
-                    shown = ListCatchUp.settled(shown)
-                }
-                let line = shown
-                DispatchQueue.main.async { update(chatId, id, line) }
-            }
-        }, done: { [weak self] (_: Void) -> Void in
-            state.busy = false
-            guard let self, let next = state.again else { return }
-            state.again = nil
-            self.catchUpList(next, update: update)
+        }, done: { [weak self] targets in
+            self?.advanceCatchUp(list, targets: targets, index: 0, deep: ListCatchUp.deepChats, update: update)
         })
+    }
+
+    /// One chat per normal queue job, not one job holding the queue across up to twenty chats.
+    /// Each next chat is enqueued after the last completed, so existing user work can run first.
+    private func advanceCatchUp(_ list: [ChatSummary], targets: [String], index: Int, deep: Int,
+                                update: @escaping (String, Int, [String: Any]) -> Void) {
+        let state = catchUp
+        guard index < targets.count else {
+            finishCatchUp(update: update)
+            return
+        }
+        let chatId = targets[index]
+        guard let chat = list.first(where: { $0.id == chatId }),
+              let last = chat.chat["lastMessage"] as? [String: Any] else {
+            advanceCatchUp(list, targets: targets, index: index + 1, deep: deep, update: update)
+            return
+        }
+        let id = ListCatchUp.number(last["id"])
+        crypto.run({ (crypto: CryptoService) -> (ListCatchUp.Outcome, [String: Any]?) in
+            state.tried[chatId] = (id: id, at: Date())
+            let outcome = ListCatchUp.sync(crypto, chatId: chatId, deep: deep > 0)
+            if outcome == .network { return (outcome, nil) }
+            var opened = true
+            var shown: [String: Any]
+            if case .success(let value) = crypto.callNow("preview", [last]), let made = value as? [String: Any] {
+                shown = made
+            } else {
+                shown = ListCatchUp.placeholder(last)
+                opened = false
+            }
+            if outcome == .synced && opened {
+                state.caughtUp[chatId] = id
+                shown = ListCatchUp.settled(shown)
+            }
+            return (outcome, shown)
+        }, done: { [weak self] result in
+            guard let self else { return }
+            let (outcome, line) = result
+            if outcome == .network {
+                self.finishCatchUp(update: update)
+                return
+            }
+            if let line { update(chatId, id, line) }
+            let nextDeep = outcome != .synced && deep > 0 ? deep - 1 : deep
+            self.advanceCatchUp(list, targets: targets, index: index + 1, deep: nextDeep, update: update)
+        })
+    }
+
+    private func finishCatchUp(update: @escaping (String, Int, [String: Any]) -> Void) {
+        let state = catchUp
+        state.busy = false
+        guard let next = state.again else { return }
+        state.again = nil
+        catchUpList(next, update: update)
     }
 }

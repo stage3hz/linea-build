@@ -236,6 +236,7 @@ final class ChatViewController: UIViewController {
         let pulseVisible = actions.history.selection == nil && (keyboardTop == nil || pulseState != .idle)
             && width >= 300 && view.bounds.height >= 440
         pulse.isHidden = !pulseVisible
+        let pulseHeight = PulseActions.height(for: pulseState)
         var connection = messenger?.live.line ?? "offline"
         #if targetEnvironment(simulator)
         if messenger == nil {
@@ -244,9 +245,9 @@ final class ChatViewController: UIViewController {
         #endif
         if pulseVisible {
             pulse.show(pulseState, connection: connection, canRecord: media.canStartQuickRecording)
-            pulse.frame = CGRect(x: 12, y: header.frame.maxY + stripRoom + 6, width: width - 24, height: PulseActions.height)
+            pulse.frame = CGRect(x: 12, y: header.frame.maxY + stripRoom + 6, width: width - 24, height: pulseHeight)
         }
-        let pulseRoom: CGFloat = pulseVisible ? PulseActions.height + 6 : 0
+        let pulseRoom: CGFloat = pulseVisible ? pulseHeight + 6 : 0
         let room = actions.place(in: view, headerBottom: header.frame.maxY + stripRoom + pulseRoom, safeTop: top, composerFrame: composer.frame)
         look.place(in: view, safeTop: top, coverBottom: room.top - 14) // ChatLook: the pills of the header, after ChatActions placed the name and the status
         look.placeFloor(in: view, composerTop: composer.frame.minY) // EdgeFade: the progressive edge above the composer
@@ -277,6 +278,13 @@ final class ChatViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         media.appeared()
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "pulsecheck") {
+            view.layoutIfNeeded()
+            let okay = !pulse.isHidden && PulseActions.simulatorCheck(width: pulse.bounds.width)
+            NSLog("Linea: pulse controls %@", okay ? "4/4" : "FAILED")
+        }
+        #endif
     }
 
     override func viewDidDisappear(_ animated: Bool) {

@@ -291,6 +291,7 @@ final class Messenger {
             guard case .success(let value) = crypto.callNow("pendingOutbox"), let items = value as? [[String: Any]] else { return 0 }
             var sent = 0
             for item in items {
+                crypto.yieldToFirst()
                 // Scheduled messages have their own road to the server; they are not built here yet.
                 guard item["deliverAt"] == nil, let chatId = item["chatId"] as? String, let clientId = item["clientId"] as? String, let peerId = item["peerId"] as? String else { continue }
                 switch self.deliver(crypto, chatId: chatId, peerId: peerId, clientId: clientId, text: item["text"] ?? "", attachment: item["attachment"] ?? NSNull(), meta: item["meta"] ?? NSNull()) {

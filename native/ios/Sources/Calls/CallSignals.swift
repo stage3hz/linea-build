@@ -26,7 +26,7 @@ extension Messenger {
         let fallback = Core.view("actionFallback", [action, ""]) as? String ?? ""
         let push = Core.view("callPushKind", [meta]) as? String
         let isEnd = action["step"] as? String == "end"
-        crypto.run({ (crypto: CryptoService) -> Bool in
+        crypto.runFirst({ (crypto: CryptoService) -> Bool in
             let result = self.deliver(crypto, chatId: chatId, peerId: peerId, clientId: clientId, text: fallback, attachment: NSNull(), meta: meta, push: push)
             if case .success = result { return true }
             if !isEnd { _ = crypto.callNow("forget", [chatId, clientId]) }
@@ -123,7 +123,7 @@ final class CallSignals {
     private func accept(_ raw: [String: Any]) {
         guard let messenger, raw["senderId"] as? String != userId, let chatId = raw["chatId"] as? String else { return }
         let me = userId
-        messenger.crypto.run({ (crypto: CryptoService) -> [String: Any]? in
+        messenger.crypto.runFirst({ (crypto: CryptoService) -> [String: Any]? in
             _ = crypto.callNow("sync", [chatId])
             guard case .success(let value) = crypto.callNow("preview", [raw]), let opened = value as? [String: Any] else { return nil }
             return CallSignals.isSignal(opened, me: me) ? opened : nil

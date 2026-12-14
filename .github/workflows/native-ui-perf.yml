@@ -53,6 +53,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check bounded crypto priority lane
+        if: matrix.runner == 'macos-26' && matrix.sdk == 'iphonesimulator'
+        run: |
+          swiftc native/ios/Sources/Crypto/CryptoFirstLane.swift tools/crypto-first-lane-check.swift -o "$RUNNER_TEMP/crypto-lane-check"
+          "$RUNNER_TEMP/crypto-lane-check"
       - name: Build native app
         env:
           SDK: ${{ matrix.sdk }}

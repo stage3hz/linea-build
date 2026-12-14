@@ -67,6 +67,7 @@ final class RecordControl: NSObject {
     private var visible = true
     private var holdTimer: Timer?
     private var holdFailed = false
+    private var reviewBeforeSend = false
     private var lastTouch = 0.0
     private var displayLink: CADisplayLink?
     private var scale: CGFloat = 1
@@ -235,6 +236,7 @@ final class RecordControl: NSObject {
         showIdleIcon(animated: false)
         onModeChanged?(mode)
         guard onHoldStart?(mode) == true else { return }
+        reviewBeforeSend = true
         Haptic.light()
         begin(locked: true)
     }
@@ -302,7 +304,7 @@ final class RecordControl: NSObject {
     }
 
     private func blobIcon(locked: Bool) -> UIImage {
-        if locked { return IonIcon.image("arrow-up", size: 26).withRenderingMode(.alwaysTemplate) }
+        if locked { return IonIcon.image(reviewBeforeSend ? "stop" : "arrow-up", size: 26).withRenderingMode(.alwaysTemplate) }
         return IonIcon.image(mode == .voice ? "mic" : "videocam", size: 28).withRenderingMode(.alwaysTemplate)
     }
 
@@ -323,7 +325,7 @@ final class RecordControl: NSObject {
     private func touchDown() -> Bool {
         switch phase {
         case .locked:
-            finish(.send)
+            finish(reviewBeforeSend ? .preview : .send)
             return false
         case .preview:
             onPreviewSend?()
@@ -352,6 +354,7 @@ final class RecordControl: NSObject {
             holdFailed = true
             return
         }
+        reviewBeforeSend = false
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         begin(locked: false)
     }
@@ -589,7 +592,7 @@ final class RecordControl: NSObject {
             self.blob.iconView.transform = .identity
         }, completion: nil)
         UIView.animate(withDuration: 0.2) { self.blob.iconView.alpha = 1 }
-        blob.accessibilityLabel = mode == .voice ? "Отправить голосовое сообщение" : "Отправить видеосообщение"
+        blob.accessibilityLabel = reviewBeforeSend ? "Остановить и проверить запись" : (mode == .voice ? "Отправить голосовое сообщение" : "Отправить видеосообщение")
         stopSway()
         indicator.showCancel(true, animated: true)
         placeIndicator()
@@ -597,7 +600,7 @@ final class RecordControl: NSObject {
     }
 
     @objc private func blobTapped() {
-        if phase == .locked { finish(.send) }
+        if phase == .locked { finish(reviewBeforeSend ? .preview : .send) }
     }
 
     @objc private func stopTapped() {
@@ -623,6 +626,8 @@ final class RecordControl: NSObject {
     func end(_ ending: Ending) {
         finish(ending)
     }
+
+    func limitReached() { finish(reviewBeforeSend ? .preview : .send) }
 
     /// Called by the host when a take ended by itself (the limit, a failure): back to rest without a word.
     func reset() {

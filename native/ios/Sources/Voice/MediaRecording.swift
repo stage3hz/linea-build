@@ -79,12 +79,13 @@ final class MediaRecording: NSObject {
             self?.control.setPreviewPlayback(fraction, playing: playing)
         }
         recorder.onPeak = { [weak self] (level: CGFloat) -> Void in self?.control.setLevel(level) }
-        recorder.onLimit = { [weak self] in self?.control.end(.send) }
+        recorder.onLimit = { [weak self] in self?.control.limitReached() }
     }
 
     // MARK: Starting
 
     private func startVoice() -> Bool {
+        guard note == nil, !recorder.isRecording else { return false }
         if let words = canStart?(.voice) {
             if !words.isEmpty { say?(words) }
             return false
@@ -113,6 +114,7 @@ final class MediaRecording: NSObject {
     }
 
     private func startNote() -> Bool {
+        guard note == nil, !recorder.isRecording else { return false }
         if let words = canStart?(.video) {
             if !words.isEmpty { say?(words) }
             return false
@@ -132,7 +134,7 @@ final class MediaRecording: NSObject {
         guard let host, let composer else { return false }
         willStart?()
         let made = NoteRecorder(host: host, composer: composer)
-        made.onLimit = { [weak self] in self?.control.end(.send) }
+        made.onLimit = { [weak self] in self?.control.limitReached() }
         made.onFailure = { [weak self] (words: String) -> Void in self?.say?(words) }
         note = made
         made.open()
@@ -252,8 +254,12 @@ final class MediaRecording: NSObject {
         case .send:
             shown.stop(keep: true) { [weak self] (file: URL?, ms: Int) -> Void in
                 shown.close()
-                guard let self else { return }
+                guard let self, self.note === shown else {
+                    if let file { try? FileManager.default.removeItem(at: file) }
+                    return
+                }
                 self.note = nil
+                self.control.reset()
                 if let file, ms >= 1000 || !self.noteParts.isEmpty { self.noteParts.append(file) } else if let file {
                     try? FileManager.default.removeItem(at: file)
                 }
@@ -265,7 +271,10 @@ final class MediaRecording: NSObject {
             }
         case .preview:
             shown.stop(keep: true) { [weak self] (file: URL?, ms: Int) -> Void in
-                guard let self else { return }
+                guard let self, self.note === shown else {
+                    if let file { try? FileManager.default.removeItem(at: file) }
+                    return
+                }
                 if let file, ms >= 1000 || !self.noteParts.isEmpty { self.noteParts.append(file) } else if let file {
                     try? FileManager.default.removeItem(at: file)
                 }
@@ -273,13 +282,26 @@ final class MediaRecording: NSObject {
                     Haptic.error()
                     shown.close()
                     self.note = nil
+                    self.control.reset()
+                    self.say?("Запись слишком короткая. Попробуйте ещё раз.")
                     return
                 }
                 self.noteMs = shown.elapsedMs
                 self.noteTrim = (0, 1)
                 // The circle plays the parts joined; the field shows their frames.
                 NoteRecorder.join(self.noteParts, from: 0, to: 1) { [weak self] (joined: URL?) -> Void in
-                    guard let self, self.note === shown, let joined else { return }
+                    guard let self, self.note === shown else {
+                        if let joined { try? FileManager.default.removeItem(at: joined) }
+                        return
+                    }
+                    guard let joined else {
+                        shown.close()
+                        self.note = nil
+                        self.dropNoteParts()
+                        self.control.reset()
+                        self.say?("Не удалось подготовить видеосообщение. Запишите его снова.")
+                        return
+                    }
                     if joined != self.noteParts.first || self.noteParts.count > 1 { self.noteShown = joined }
                     shown.showResult(joined)
                     self.control.showPreview(levels: [], durationMs: self.noteMs, video: true)
