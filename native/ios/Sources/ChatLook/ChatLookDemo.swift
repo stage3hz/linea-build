@@ -37,6 +37,9 @@ enum ChatLookDemo {
                 screen.look.demoSwipe(done: false)
             case "reply":
                 screen.look.demoSwipe(done: true)
+                if UserDefaults.standard.bool(forKey: "replypreviewcheck") {
+                    DispatchQueue.global(qos: .utility).async { replyParity() }
+                }
             case "arrive":
                 screen.look.demoArrive()
             case "picker":
@@ -50,6 +53,27 @@ enum ChatLookDemo {
                 break
             }
         }
+    }
+
+    /// Compare the unchanged Rust function with the projected input, including a bulky synthetic preview.
+    private static func replyParity() {
+        let fixtures: [[String: Any]] = [
+            ["text": "  hello\nworld  "],
+            ["text": "secret word", "meta": ["entities": [["type": "spoiler", "offset": 0, "length": 6]]]],
+            ["text": "ignored", "meta": ["poll": ["question": "Как дела?", "options": ["A", "B"]]]],
+            ["text": "", "attachment": ["name": "voice-42.m4a", "mimeType": "audio/mp4", "media": ["durationMs": 12345]]],
+            ["text": "", "attachment": ["name": "circle-42.mp4", "mimeType": "video/mp4"]],
+            ["text": "", "attachment": ["name": "photo.jpg", "mimeType": "image/jpeg",
+              "preview": ["base64": String(repeating: "A", count: 512 * 1024)]]],
+            ["text": "", "attachment": ["name": "Документ.pdf", "mimeType": "application/pdf"]],
+            ["text": "🧹 История очищена", "meta": ["action": ["type": "clear"]]],
+            ["text": "", "attachment": NSNull()],
+        ]
+        let correct = fixtures.allSatisfy { message in
+            let original = Core.view("replyPreview", [message]) as? String
+            return original != nil && original == Core.replyPreview(message)
+        }
+        NSLog("Linea: reply preview parity %@", correct ? "9/9" : "FAILED")
     }
 }
 

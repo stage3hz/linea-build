@@ -197,6 +197,9 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
     private var burstTimer: Timer?
     private var noteTimer: Timer?
     private var position: CGFloat = 0
+    private var shownClock: String?
+    private var shownPlaySymbol: String?
+    private var shownFillSymbol: String?
     private var dragStartY: CGFloat = 0
     private var dragLastX: CGFloat = 0
     private var frames: [Double: UIImage] = [:]
@@ -568,11 +571,18 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
 
     private func paint() {
         let symbol = ended ? "arrow.clockwise" : playing ? "pause.fill" : "play.fill"
-        playButton.setImage(chatSymbol(symbol, 34, .semibold), for: .normal)
-        playButton.accessibilityLabel = ended ? "Смотреть сначала" : playing ? "Пауза" : "Воспроизвести"
+        if shownPlaySymbol != symbol {
+            shownPlaySymbol = symbol
+            playButton.setImage(chatSymbol(symbol, 34, .semibold), for: .normal)
+            playButton.accessibilityLabel = ended ? "Смотреть сначала" : playing ? "Пауза" : "Воспроизвести"
+        }
         playButton.isHidden = dragging || !errorLabel.isHidden
-        fillButton.setImage(chatSymbol(fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", 19), for: .normal)
-        fillButton.accessibilityLabel = fill ? "Исходный размер" : "Масштаб по экрану"
+        let fillSymbol = fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+        if shownFillSymbol != fillSymbol {
+            shownFillSymbol = fillSymbol
+            fillButton.setImage(chatSymbol(fillSymbol, 19), for: .normal)
+            fillButton.accessibilityLabel = fill ? "Исходный размер" : "Масштаб по экрану"
+        }
         holdPill.isHidden = !holding
         scrubHint.isHidden = !dragging
         scrubHint.text = fine ? "Точная перемотка" : "Потяни вверх для точной перемотки"
@@ -583,17 +593,23 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
     }
 
     private func paintTime(_ seconds: Double) {
-        let words = NSMutableAttributedString(string: PlayerModel.clock(seconds), attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium), .foregroundColor: UIColor.white])
-        words.append(NSAttributedString(string: " / " + PlayerModel.clock(duration), attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium), .foregroundColor: UIColor(white: 1, alpha: 0.7)]))
-        clockLabel.attributedText = words
-        tooltipTime.text = PlayerModel.clock(seconds)
+        let current = PlayerModel.clock(seconds)
+        let total = " / " + PlayerModel.clock(duration)
+        if shownClock != current + total {
+            shownClock = current + total
+            let font = UIFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)
+            let words = NSMutableAttributedString(string: current, attributes: [.font: font, .foregroundColor: UIColor.white])
+            words.append(NSAttributedString(string: total, attributes: [.font: font, .foregroundColor: UIColor(white: 1, alpha: 0.7)]))
+            clockLabel.attributedText = words
+            let pillWidth = ceil(clockLabel.intrinsicContentSize.width) + 16
+            clockPill.frame.size = CGSize(width: pillWidth, height: 26)
+            clockLabel.frame = CGRect(x: 8, y: 0, width: pillWidth - 16, height: 26)
+        }
+        if tooltipTime.text != current { tooltipTime.text = current }
         bar.position = position
-        bar.accessibilityValue = PlayerModel.clock(seconds)
+        if bar.accessibilityValue != current { bar.accessibilityValue = current }
         hairlinePlayed.frame = CGRect(x: 0, y: 0, width: hairline.bounds.width * position, height: 2)
         if dragging { placeTooltip() }
-        let pillWidth = ceil(clockLabel.intrinsicContentSize.width) + 16
-        clockPill.frame.size = CGSize(width: pillWidth, height: 26)
-        clockLabel.frame = CGRect(x: 8, y: 0, width: pillWidth - 16, height: 26)
     }
 
     // MARK: Buttons
@@ -756,6 +772,7 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
         guard dragging else { return }
         if !fine && dragStartY - y > PlayerModel.finePull {
             fine = true
+            scrubHint.text = "Точная перемотка"
             UISelectionFeedbackGenerator().selectionChanged()
         }
         position = PlayerModel.scrubMove(position, x - dragLastX, bar.bounds.width, fine: fine)
@@ -766,7 +783,8 @@ final class VideoPlayerController: UIViewController, AVPictureInPictureControlle
             _ = seek(to: seconds)
         }
         requestFrame(seconds)
-        paint()
+        // The gesture changes only progress and the preview, not the rest of the player's layout.
+        paintTime(seconds)
     }
 
     private func scrubEnded() {
@@ -1118,8 +1136,8 @@ enum SampleMovie {
 /// The seek bar: a track 3 pt high (5 while dragged), what is loaded, what is played, a 13 pt thumb (×1.6 while
 /// dragged). The finger is taken the moment it goes down, so a plain tap on the bar seeks too.
 private final class SeekBar: UIControl {
-    var position: CGFloat = 0 { didSet { setNeedsLayout() } }
-    var buffered: CGFloat = 0 { didSet { setNeedsLayout() } }
+    var position: CGFloat = 0 { didSet { if position != oldValue { setNeedsLayout() } } }
+    var buffered: CGFloat = 0 { didSet { if buffered != oldValue { setNeedsLayout() } } }
     var dragging = false {
         didSet {
             guard dragging != oldValue else { return }

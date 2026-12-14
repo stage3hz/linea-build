@@ -412,7 +412,7 @@ final class ChatScreenActions: NSObject, UITextViewDelegate {
         onRows?(shown.rows)
 
         if let pinned = shown.pinned {
-            let line = ChatRowLooks.withoutAppMark(Core.view("replyPreview", [pinned]) as? String ?? "")
+            let line = ChatRowLooks.withoutAppMark(Core.replyPreview(pinned) ?? "")
             pinnedBar.show(words: line.isEmpty ? "Вложение" : line)
         }
         let pinnedHidden = shown.pinned == nil || !searchBar.isHidden // ChatActions: not while searching
@@ -778,7 +778,7 @@ final class ChatScreenActions: NSObject, UITextViewDelegate {
     private func showBar() {
         var hidden = false
         if let editing {
-            composerBar.show(symbol: "square.and.pencil", heading: "Редактирование", words: ChatRowLooks.withoutAppMark(Core.view("replyPreview", [editing]) as? String ?? ""), closeWords: "Отменить редактирование")
+            composerBar.show(symbol: "square.and.pencil", heading: "Редактирование", words: ChatRowLooks.withoutAppMark(Core.replyPreview(editing) ?? ""), closeWords: "Отменить редактирование")
         } else if let replyTo {
             let own = replyTo["senderId"] as? String == history.userId
             composerBar.show(symbol: "arrowshape.turn.up.left", heading: "Ответ " + (own ? "себе" : peerName), words: ChatHistory.quoteText(original: replyTo, stored: ""), closeWords: "Отменить ответ")
@@ -865,7 +865,7 @@ final class ChatScreenActions: NSObject, UITextViewDelegate {
     /// What a message goes out with when it answers `message`.
     private static func replyMeta(_ message: [String: Any]) -> [String: Any]? {
         guard let client = message["clientId"] as? String, let sender = message["senderId"] as? String else { return nil }
-        let line = Core.view("replyPreview", [message]) as? String ?? ""
+        let line = Core.replyPreview(message) ?? ""
         return ["reply": ["clientId": client, "senderId": sender, "preview": ChatForward.clipped(line, units: 200)]]
     }
 
@@ -1078,7 +1078,7 @@ final class ChatScreenActions: NSObject, UITextViewDelegate {
               let poll = (message["meta"] as? [String: Any])?["poll"] as? [String: Any] else { return }
         let multiple = poll["multiple"] as? Bool ?? false
         let mine = ((message["poll"] as? [String: Any])?["mine"] as? [NSNumber] ?? []).map { $0.intValue }
-        let line = Core.view("replyPreview", [message]) as? String ?? ""
+        let line = Core.replyPreview(message) ?? ""
         let vote: ([Int]) -> Void = { [weak self] (options: [Int]) -> Void in
             self?.history.sendAction(["type": "vote", "target": client, "options": options], targetText: line)
         }

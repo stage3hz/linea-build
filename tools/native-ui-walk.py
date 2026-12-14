@@ -29,6 +29,7 @@ CONTROLS = {
     '314-voice': '-channelsdemo voice',
     'video-reopen': CASES['35-video-demo'],
     'saved-search-large': CASES['151-saved-search'] + ' -savedsearchlarge 1',
+    'reply-preview-parity': CASES['175-chatlook-reply'] + ' -replypreviewcheck 1',
     'expanded-reactions': '-demo 1 -chat 1 -chatdemo menu -expandreactions 1 -settheme black',
 }
 EXPECT = {
@@ -40,6 +41,7 @@ EXPECT = {
     '315-voice-member-menu': 'voice menu presented',
     '151-saved-search': 'saved search ready 1 of 4',
     'saved-search-large': 'saved search ready 1 of 5000',
+    'reply-preview-parity': 'reply preview parity 9/9',
     'expanded-reactions': 'reaction buttons 7 to 42',
 }
 
@@ -89,7 +91,7 @@ def walk(app, out):
                         '--predicate', 'eventMessage CONTAINS "Linea: "')
         pauses = measurements(log, pid)
         events = [line.partition('Linea: ')[2] for line in log.splitlines() if f'Invizent[{pid}:' in line]
-        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons', 'video ', 'saved search ready'))]
+        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons', 'video ', 'saved search ready', 'reply preview parity'))]
         if any(e.startswith('video failed') for e in checks):
             missing.append(name + ' (playback failure)')
         elif name in EXPECT and not any(e.startswith(EXPECT[name]) for e in checks):

@@ -431,7 +431,7 @@ final class ChatHistory {
     /// else the line stored with the answer; «Сообщение удалено» when there is neither.
     static func quoteText(original: [String: Any]?, stored: String) -> String {
         // A quote reads without the emoji marks the app made (ChatsPlus/ChatRowLooks.swift `withoutAppMark`).
-        if let original, let line = Core.view("replyPreview", [original]) as? String, !line.isEmpty { return ChatRowLooks.withoutAppMark(line) }
+        if let original, let line = Core.replyPreview(original), !line.isEmpty { return ChatRowLooks.withoutAppMark(line) }
         let kept = ChatRowLooks.withoutAppMark(stored.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).joined(separator: " "))
         return kept.isEmpty ? "Сообщение удалено" : kept
     }

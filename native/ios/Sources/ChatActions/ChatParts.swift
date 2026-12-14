@@ -82,6 +82,7 @@ final class ComposerBar: UIVisualEffectView {
     private let headingLabel = UILabel()
     private let wordsLabel = UILabel()
     private let closeButton = UIButton(type: .system)
+    private var shownSymbol: String?
     var onClose: (() -> Void)?
 
     init() {
@@ -111,10 +112,13 @@ final class ComposerBar: UIVisualEffectView {
 
     func show(symbol: String, heading: String, words: String, closeWords: String) {
         if effect == nil { effect = chatGlass() }
-        mark.image = chatSymbol(symbol, 16)
-        headingLabel.text = heading
-        wordsLabel.text = words
-        closeButton.accessibilityLabel = closeWords
+        if shownSymbol != symbol {
+            shownSymbol = symbol
+            mark.image = chatSymbol(symbol, 16)
+        }
+        if headingLabel.text != heading { headingLabel.text = heading }
+        if wordsLabel.text != words { wordsLabel.text = words }
+        if closeButton.accessibilityLabel != closeWords { closeButton.accessibilityLabel = closeWords }
     }
 
     @objc private func closeNow() { onClose?() }

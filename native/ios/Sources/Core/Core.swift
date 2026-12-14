@@ -64,6 +64,39 @@ enum Core {
         return (method, path, made["body"] as? String)
     }
 
+    /// Keep the exact Rust replyPreview implementation (including UTF-16 spoiler masking), but do not
+    /// JSON-encode the encrypted attachment's preview, keys, reactions or the whole message to get 200 units.
+    /// The fields below are precisely those read by chat_view.rs::reply_preview and attachment_label.
+    static func replyPreview(_ message: [String: Any]) -> String? {
+        var compact: [String: Any] = [:]
+        compact["text"] = message["text"]
+        if let meta = message["meta"] as? [String: Any] {
+            var fields: [String: Any] = [:]
+            fields["entities"] = meta["entities"]
+            if let poll = meta["poll"] as? [String: Any] {
+                fields["poll"] = poll.filter { $0.key == "question" }
+            } else {
+                fields["poll"] = meta["poll"]
+            }
+            if let action = meta["action"] as? [String: Any] {
+                fields["action"] = action.filter { $0.key == "type" }
+            } else {
+                fields["action"] = meta["action"]
+            }
+            compact["meta"] = fields
+        }
+        if let file = message["attachment"] as? [String: Any] {
+            var fields = file.filter { $0.key == "name" || $0.key == "mimeType" }
+            if let media = file["media"] as? [String: Any] {
+                fields["media"] = media.filter { $0.key == "durationMs" }
+            }
+            compact["attachment"] = fields
+        } else {
+            compact["attachment"] = message["attachment"]
+        }
+        return view("replyPreview", [compact]) as? String
+    }
+
     /// A pure function of the core by its name (see `invizent_view`); nil when it has no answer.
     static func view(_ name: String, _ args: [Any]) -> Any? {
         guard let argsText = text(args) else { return nil }

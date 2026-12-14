@@ -122,7 +122,7 @@ final class ProfilePhotoChange: NSObject, PHPickerViewControllerDelegate, UIImag
     /// The picture upright, at most 4096 px across (HEIC included), as a fresh bitmap.
     static func decode(_ url: URL) -> UIImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
-        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 4096]
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 4096, kCGImageSourceShouldCacheImmediately: true]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         return UIImage(cgImage: image)
     }
@@ -145,15 +145,35 @@ final class ProfilePhotoChange: NSObject, PHPickerViewControllerDelegate, UIImag
 
     /// Crop to the circle's square, then an avatar-sized JPEG, as the reference (1024 px, quality 0.86).
     private func applyAvatar(_ picture: UIImage, crop: CGRect) {
-        guard let source = picture.cgImage, let square = source.cropping(to: crop) else { return say("Не удалось сохранить фото.", error: true) }
+        guard !busy else { return }
+        guard let source = picture.cgImage, crop.width.isFinite, crop.width >= 1, crop.width <= CGFloat(Int.max / 2) else { return say("Не удалось сохранить фото.", error: true) }
         let edge = CGFloat(min(ProfilePhotoChange.avatarEdge, Int(crop.width)))
+        setBusy(true)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let jpeg: Data? = autoreleasepool {
+                guard let square = source.cropping(to: crop) else { return nil }
+                return ProfilePhotoChange.renderJPEG(UIImage(cgImage: square), size: CGSize(width: edge, height: edge), quality: 0.86)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard let jpeg else { return self.fail("Не удалось сохранить фото.") }
+                self.uploadAvatar(jpeg)
+            }
+        }
+    }
+
+    private static func renderJPEG(_ picture: UIImage, size: CGSize, quality: CGFloat) -> Data? {
+        guard size.width.isFinite, size.height.isFinite, size.width >= 1, size.height >= 1 else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        let small = UIGraphicsImageRenderer(size: CGSize(width: edge, height: edge), format: format).image { (_: UIGraphicsImageRendererContext) -> Void in
-            UIImage(cgImage: square).draw(in: CGRect(x: 0, y: 0, width: edge, height: edge))
+        let small = UIGraphicsImageRenderer(size: size, format: format).image { (_: UIGraphicsImageRendererContext) -> Void in
+            picture.draw(in: CGRect(origin: .zero, size: size))
         }
-        guard let jpeg = small.jpegData(compressionQuality: 0.86) else { return say("Не удалось сохранить фото.", error: true) }
+        return small.jpegData(compressionQuality: quality)
+    }
+
+    private func uploadAvatar(_ jpeg: Data) {
         upload(jpeg, name: "avatar.jpg", mimeType: "image/jpeg", failure: "Не удалось сохранить фото.") { [weak self] (attachment: [String: Any]) -> Void in
             guard let self else { return }
             let type = attachment["mimeType"] as? String ?? "image/jpeg"
@@ -182,17 +202,21 @@ final class ProfilePhotoChange: NSObject, PHPickerViewControllerDelegate, UIImag
 
     /// A banner needs no more than ~1500 px across; this also keeps it under the profile limit.
     private func uploadBanner(_ picture: UIImage) {
+        guard !busy else { return }
         let width = min(1500, picture.size.width * picture.scale)
         let height = (picture.size.height / max(1, picture.size.width) * width).rounded()
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let small = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { (_: UIGraphicsImageRendererContext) -> Void in
-            picture.draw(in: CGRect(x: 0, y: 0, width: width, height: height))
-        }
-        guard let jpeg = small.jpegData(compressionQuality: 0.85) else { return say("Не удалось загрузить файл.", error: true) }
-        upload(jpeg, name: "banner.jpg", mimeType: "image/jpeg", failure: "Не удалось загрузить файл.") { [weak self] (attachment: [String: Any]) -> Void in
-            self?.patch(["bannerId": attachment["id"] as? String ?? ""], done: "Баннер обновлён.", failure: "Не удалось загрузить файл.")
+        setBusy(true)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let jpeg: Data? = autoreleasepool {
+                ProfilePhotoChange.renderJPEG(picture, size: CGSize(width: width, height: height), quality: 0.85)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard let jpeg else { return self.fail("Не удалось загрузить файл.") }
+                self.upload(jpeg, name: "banner.jpg", mimeType: "image/jpeg", failure: "Не удалось загрузить файл.") { [weak self] (attachment: [String: Any]) -> Void in
+                    self?.patch(["bannerId": attachment["id"] as? String ?? ""], done: "Баннер обновлён.", failure: "Не удалось загрузить файл.")
+                }
+            }
         }
     }
 
