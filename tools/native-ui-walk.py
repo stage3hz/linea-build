@@ -28,6 +28,7 @@ CASES = {
 CONTROLS = {
     '314-voice': '-channelsdemo voice',
     'video-reopen': CASES['35-video-demo'],
+    'saved-search-large': CASES['151-saved-search'] + ' -savedsearchlarge 1',
     'expanded-reactions': '-demo 1 -chat 1 -chatdemo menu -expandreactions 1 -settheme black',
 }
 EXPECT = {
@@ -36,7 +37,9 @@ EXPECT = {
     '23-music-player': 'player backdrop ready',
     '312-music-player-cover': 'player backdrop ready',
     '313-music-equalizer': 'player backdrop ready',
-    '315-voice-member-menu': 'voice menu setup',
+    '315-voice-member-menu': 'voice menu presented',
+    '151-saved-search': 'saved search ready 1 of 4',
+    'saved-search-large': 'saved search ready 1 of 5000',
     'expanded-reactions': 'reaction buttons 7 to 42',
 }
 
@@ -82,18 +85,19 @@ def walk(app, out):
         time.sleep(8)
         simulator('io', udid, 'screenshot', str(out / (name + '.png')))
         simulator('terminate', udid, BUNDLE)
-        log = simulator('spawn', udid, 'log', 'show', '--last', '2m', '--style', 'compact',
+        log = simulator('spawn', udid, 'log', 'show', '--last', '10m', '--style', 'compact',
                         '--predicate', 'eventMessage CONTAINS "Linea: "')
         pauses = measurements(log, pid)
         events = [line.partition('Linea: ')[2] for line in log.splitlines() if f'Invizent[{pid}:' in line]
-        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons', 'video '))]
+        checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons', 'video ', 'saved search ready'))]
         if any(e.startswith('video failed') for e in checks):
             missing.append(name + ' (playback failure)')
         elif name in EXPECT and not any(e.startswith(EXPECT[name]) for e in checks):
             missing.append(name)
         if checks:
             print(name, checks, flush=True)
-        report[name] = {'pid': pid, 'stalls_ms': pauses, 'checks': checks, 'control': name in CONTROLS}
+        report[name] = {'pid': pid, 'stalls_ms': pauses, 'checks': checks, 'control': name in CONTROLS,
+                        'stall_details': [e for e in events if e.startswith('main thread stalled')]}
         print(name, 'stalls > 250 ms:', pauses, flush=True)
         (out / 'timings.json').write_text(json.dumps(report, indent=2))
     print('Pauses across the selected screens:', sum(len(report[name]['stalls_ms']) for name in CASES))

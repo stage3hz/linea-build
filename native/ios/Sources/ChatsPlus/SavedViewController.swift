@@ -46,6 +46,9 @@ final class SavedViewController: UIViewController, UITableViewDataSource, UITabl
     /// the list then stood at its oldest ones (the previous app opens «Избранное» at the newest).
     private var startsAtNewest = true
     private var searching = false
+    private var renderedQuery = ""
+    private var searchGeneration = 0
+    private var newestPending = false
     private var editingRow: [String: Any]?
     private var selection: Set<String>?
     private var noticeRun = 0
@@ -402,10 +405,15 @@ final class SavedViewController: UIViewController, UITableViewDataSource, UITabl
         let previewRow = CGRect(x: clip.frame.maxX + 6, y: row.minY, width: max(0, row.width - clip.frame.maxX - 6), height: row.height)
         attach.control.place(button: send.frame, field: attach.control.phase == .preview ? previewRow : row, trash: clip.frame)
         attach.layoutRecording()
+        let oldTableFrame = table.frame
         table.frame = CGRect(x: 0, y: y, width: width, height: max(0, composer.frame.minY - 5 - y))
         empty.frame = table.frame
         notice.frame = CGRect(x: (width - 200) / 2, y: y + 4, width: 200, height: 30)
-        if startsAtNewest { showNewest() }
+        // Do not lay out and scroll the entire list on every unrelated parent layout.
+        if newestPending || (startsAtNewest && oldTableFrame != table.frame) {
+            newestPending = false
+            showNewest()
+        }
     }
 
     @objc private func keyboardMoved(_ note: Notification) {
@@ -423,8 +431,15 @@ final class SavedViewController: UIViewController, UITableViewDataSource, UITabl
 
     // MARK: The list
 
-    private func rebuild(scrollToNewest: Bool, reuseUnfilteredRows: Bool = false) {
-        let shown = searching ? SavedMessages.search(saved.items, searchField.text ?? "") : saved.items
+    private var normalizedQuery: String {
+        searching ? (searchField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() : ""
+    }
+
+    private func rebuild(scrollToNewest: Bool, reuseUnfilteredRows: Bool = false, filtered: [[String: Any]]? = nil) {
+        // Storage updates and mode changes invalidate in-flight searches as well as typing.
+        searchGeneration += 1
+        renderedQuery = normalizedQuery
+        let shown = filtered ?? SavedMessages.search(saved.items, renderedQuery)
         if !reuseUnfilteredRows {
             var next: [Line] = []
             var day = ""
@@ -448,7 +463,10 @@ final class SavedViewController: UIViewController, UITableViewDataSource, UITabl
             else { empty.show(symbol: "ion:bookmark-outline", title: "Здесь пока пусто", words: "Пиши заметки, сохраняй файлы и голосовые. Любое сообщение из чата можно отправить сюда через долгое нажатие → «В Избранное».") }
         }
         if !saved.error.isEmpty { flash(saved.error) }
-        if scrollToNewest || startsAtNewest { showNewest() }
+        if scrollToNewest || startsAtNewest {
+            newestPending = true
+            view.setNeedsLayout()
+        }
     }
 
     /// The list at its newest note, once there are notes and the list has its place on the screen.
@@ -465,7 +483,7 @@ final class SavedViewController: UIViewController, UITableViewDataSource, UITabl
 
     /// The list keeps to its newest note while notes are still being read and laid out, until a finger moves it.
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        if scrollView === table { startsAtNewest = false }
+        if scrollView === table { startsAtNewest = false; newestPending = false }
     }
 
     @objc private func changed() { rebuild(scrollToNewest: false) }
@@ -684,15 +702,54 @@ final class SavedViewController: UIViewController, UITableViewDataSource, UITabl
     // MARK: Search, notices, back
 
     @objc private func toggleSearch() {
+        let reuseRows = renderedQuery.isEmpty
         searching.toggle()
         searchField.text = ""
+        searchBox.isHidden = !searching
         if searching { searchField.becomeFirstResponder() } else { searchField.resignFirstResponder() }
-        // Opening an empty query leaves all the same notes and dates. Closing can remove a filter.
-        rebuild(scrollToNewest: true, reuseUnfilteredRows: searching)
+        // Opening or closing an empty query leaves all the same notes and dates.
+        rebuild(scrollToNewest: true, reuseUnfilteredRows: reuseRows)
         view.setNeedsLayout()
     }
 
-    @objc private func queryChanged() { rebuild(scrollToNewest: true) }
+    @objc private func queryChanged() {
+        guard searching else { return }
+        searchGeneration += 1
+        let generation = searchGeneration
+        let query = normalizedQuery
+        guard query != renderedQuery else { return }
+        if query.isEmpty || saved.items.count <= 128 {
+            rebuild(scrollToNewest: true)
+            reportSearchResult()
+            return
+        }
+        // Up to 5,000 notes, each up to 8,000 characters: do the string scan off the main queue.
+        // Coalesce rapid keystrokes and discard results from older queries, mode or storage changes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self, self.searching, self.searchGeneration == generation else { return }
+            let snapshot = self.saved.items
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let result = SavedMessages.search(snapshot, query)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.searching, self.searchGeneration == generation else { return }
+                    self.rebuild(scrollToNewest: true, filtered: result)
+                    self.reportSearchResult()
+                }
+            }
+        }
+    }
+
+    private func reportSearchResult() {
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.string(forKey: "chatsdemo") == "savedsearch" {
+            let count = lines.reduce(0) { (total: Int, line: Line) -> Int in
+                if case .note = line { return total + 1 }
+                return total
+            }
+            NSLog("Linea: saved search ready %d of %d", count, saved.items.count)
+        }
+        #endif
+    }
 
     private func flash(_ words: String) {
         noticeRun += 1

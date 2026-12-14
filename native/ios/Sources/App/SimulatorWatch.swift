@@ -40,7 +40,7 @@ enum SimulatorWatch {
             let from = CACurrentMediaTime()
             DispatchQueue.main.async {
                 let took = (CACurrentMediaTime() - from) * 1000
-                if took > 250 { NSLog("Linea: main thread stalled %.0f ms", took) }
+                if took > 250 { NSLog("Linea: main thread stalled %.0f ms (uptime %.3f–%.3f)", took, from, from + took / 1000) }
                 queue.async { asked = false }
             }
         }

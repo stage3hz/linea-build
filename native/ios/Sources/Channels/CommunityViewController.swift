@@ -123,6 +123,7 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
     /// Voice channels: the people of the community by id (names and pictures of those inside a channel).
     private var people: [String: Person] = [:]
     private let voicePanel = CommunityVoicePanel()
+    private var displayedVoiceRoom: String?
     private var voiceError = ""
     /// The community this screen shows (the bar of a voice channel is not shown over it).
     var shownCommunityId: String { return communityId }
@@ -256,7 +257,7 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
             if (table.tableHeaderView?.bounds.height ?? 1) > 1 { table.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 0, height: CGFloat.leastNonzeroMagnitude)) }
             return
         }
-        about.text = words
+        if about.text != words { about.text = words }
         let tall = ceil(about.sizeThatFits(CGSize(width: width - 40, height: 2000)).height)
         if let box = table.tableHeaderView, box.bounds.width == width, box.bounds.height == tall + 14, about.superview === box { return }
         let box = UIView(frame: CGRect(x: 0, y: 0, width: width, height: tall + 14))
@@ -322,6 +323,7 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
             }
             return (name: group.name, rows: rows)
         }
+        displayedVoiceRoom = RoomVoice.shared.state?.roomId
         table.reloadData()
         placeVoicePanel()
     }
@@ -342,6 +344,7 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
               let channelId = data["channelId"] as? String, var found = community,
               let index = found.channels.firstIndex(where: { (item: CommunityChannel) -> Bool in item.id == channelId }) else { return }
         let members = CommunityVoiceMember.list(data["members"])
+        guard found.channels[index].voiceMembers != members || found.channels[index].voiceCount != members.count else { return }
         found.channels[index].voiceMembers = members
         found.channels[index].voiceCount = members.count
         community = found
@@ -350,7 +353,19 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
 
     @objc private func voiceChanged() {
         placeVoicePanel()
-        if community != nil, chat == nil { table.reloadData() }
+        let joined = RoomVoice.shared.state?.roomId
+        let previous = displayedVoiceRoom
+        displayedVoiceRoom = joined
+        // Membership rows are updated by voiceEvent. The local room state only changes the green channel highlight.
+        // Mic, sound, link and screen-sharing updates do not invalidate the whole table.
+        guard previous != joined, community != nil, chat == nil else { return }
+        for index in table.indexPathsForVisibleRows ?? [] {
+            guard groups.indices.contains(index.section), groups[index.section].rows.indices.contains(index.row),
+                  case .channel(let channel) = groups[index.section].rows[index.row], !channel.isText,
+                  channel.id == previous || channel.id == joined,
+                  let cell = table.cellForRow(at: index) as? ChannelCell else { continue }
+            cell.showInside(channel.id == joined)
+        }
     }
 
     /// The panel of the voice channel this phone is in — when it is one of this community's.
@@ -365,10 +380,16 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
         let box = table.tableFooterView ?? UIView()
         voicePanel.translatesAutoresizingMaskIntoConstraints = true
         if voicePanel.superview !== box { box.addSubview(voicePanel) }
-        let tall = voicePanel.fittingHeight(width: width - 24)
-        voicePanel.frame = CGRect(x: 12, y: 16, width: width - 24, height: tall)
-        box.frame = CGRect(x: 0, y: 0, width: width, height: tall + 16 + 8)
-        table.tableFooterView = box
+        let panelWidth = max(0, width - 24)
+        let tall = voicePanel.fittingHeight(width: panelWidth)
+        let panelFrame = CGRect(x: 12, y: 16, width: panelWidth, height: tall)
+        if voicePanel.frame != panelFrame { voicePanel.frame = panelFrame }
+        let footerFrame = CGRect(x: 0, y: 0, width: width, height: tall + 16 + 8)
+        // Reassigning a table footer invalidates the table's geometry, even for an unchanged height.
+        if table.tableFooterView !== box || box.frame.size != footerFrame.size {
+            box.frame = footerFrame
+            table.tableFooterView = box
+        }
     }
 
     private func enterVoice(_ channel: CommunityChannel) {
@@ -398,10 +419,14 @@ final class CommunityViewController: UIViewController, UITableViewDataSource, UI
         #if targetEnvironment(simulator)
         let built = CACurrentMediaTime()
         #endif
-        present(sheet, animated: true)
         #if targetEnvironment(simulator)
+        present(sheet, animated: true) {
+            NSLog("Linea: voice menu presented %.0f ms", (CACurrentMediaTime() - began) * 1000)
+        }
         let returned = CACurrentMediaTime()
         NSLog("Linea: voice menu setup %.0f ms, present call %.0f ms", (built - began) * 1000, (returned - built) * 1000)
+        #else
+        present(sheet, animated: true)
         #endif
     }
 
@@ -616,7 +641,10 @@ final class ChannelCell: UITableViewCell {
 
     required init?(coder: NSCoder) { return nil }
 
+    private var voiceChannel = false
+
     func show(_ channel: CommunityChannel, unread: Int, mentions count: Int) {
+        voiceChannel = !channel.isText
         let fresh = channel.isText && unread > 0
         dot.isHidden = !fresh
         icon.image = IonIcon.image(channel.isText ? "chatbox-ellipses-outline" : "volume-medium", size: 19)
@@ -677,6 +705,12 @@ final class ChannelCell: UITableViewCell {
             name.font = .systemFont(ofSize: 16, weight: .bold)
         } else {
             icon.tintColor = Theme.muted
+            // A visible voice cell can leave its green state without being dequeued or reloaded.
+            if voiceChannel {
+                name.textColor = Theme.text
+                name.font = .systemFont(ofSize: 16, weight: .medium)
+            }
         }
+        setNeedsLayout()
     }
 }

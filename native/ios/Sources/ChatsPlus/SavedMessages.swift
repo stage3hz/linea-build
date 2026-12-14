@@ -40,6 +40,16 @@ final class SavedMessages {
         if let sample { return sample }
         let made = SavedMessages(crypto: nil)
         made.items = SavedMessages.sampleItems()
+        if UserDefaults.standard.bool(forKey: "savedsearchlarge"), let oldest = made.items.first?["savedAt"] as? String {
+            // Exercise the real search with a full, entirely synthetic local list; never used on a phone.
+            let count = SavedMessages.limit - made.items.count
+            let bulk: [[String: Any]] = (0..<count).map { index in
+                ["id": String(format: "00000000-0000-4000-8000-%012d", index),
+                 "savedAt": oldest, "text": "Тестовая заметка \(index) " + String(repeating: "пример ", count: 100),
+                 "attachment": NSNull()]
+            }
+            made.items = bulk + made.items
+        }
         made.loaded = true
         sample = made
         return made
