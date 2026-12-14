@@ -13,6 +13,7 @@ final class ChatViewController: UIViewController {
     private let send = UIButton(type: .system)
     /// Composer: the round glass paperclip, the field's glass pill, the round glass microphone (Sources/Composer/ComposerPills.swift).
     private let pills = ComposerPills()
+    private let pulse = PulseActions()
     private var rows: [[String: Any]] = []
 
     private let messenger: Messenger?
@@ -140,6 +141,23 @@ final class ChatViewController: UIViewController {
         // Voice/Video: the microphone in the send button's place, recording, playing in the rows.
         media.install(host: self, list: list, composer: composer.contentView, field: field, send: send, attachments: attachments, actions: actions)
         media.onPendingChanged = { [weak self] in self?.showPendingMedia() }
+        // Explicit alternatives to the hidden call button and hold-to-record gestures.
+        view.addSubview(pulse)
+        pulse.onAction = { [weak self] index, state in
+            guard let self else { return }
+            switch (state, index) {
+            case (.idle, 0): self.callButton.sendActions(for: .touchUpInside)
+            case (.idle, 1): self.media.startQuickRecording(.voice)
+            case (.idle, 2): self.media.startQuickRecording(.video)
+            case (.recording, 0): self.media.stopQuickRecording()
+            case (.recording, 1): self.media.cancelQuickRecording()
+            case (.preview, 0): self.media.playQuickPreview()
+            case (.preview, 1): self.media.sendQuickPreview()
+            case (.preview, 2): self.media.deleteQuickPreview()
+            default: break
+            }
+            self.view.setNeedsLayout()
+        }
         actions.onLoaded = { [weak self] (newestTheirs: Int) -> Void in self?.loaded(newestTheirs: newestTheirs) }
         // ChatLook: the header's views go into glass pills; the avatar on the right; the swipe to answer.
         look.installHeader(host: self, header: header, heading: heading, back: back, call: callButton, status: actions.statusView, list: list, actions: actions)
@@ -213,7 +231,23 @@ final class ChatViewController: UIViewController {
         // ChatActions: the status under the name, the pinned message, the bar above the field, the way down.
         // Music: the player strip under the header; what ChatActions places there moves down by its room.
         let stripRoom = playerStrip.place(in: view, headerBottom: header.frame.maxY, hidden: actions.history.selection != nil)
-        let room = actions.place(in: view, headerBottom: header.frame.maxY + stripRoom, safeTop: top, composerFrame: composer.frame)
+        let pulseState: PulseActions.State = media.recordingTake ? .recording : media.recordingPreview ? .preview
+            : media.preparingRecording ? .preparing : .idle
+        let pulseVisible = actions.history.selection == nil && (keyboardTop == nil || pulseState != .idle)
+            && width >= 300 && view.bounds.height >= 440
+        pulse.isHidden = !pulseVisible
+        var connection = messenger?.live.line ?? "offline"
+        #if targetEnvironment(simulator)
+        if messenger == nil {
+            connection = UserDefaults.standard.string(forKey: "chatlookline") ?? "connected"
+        }
+        #endif
+        if pulseVisible {
+            pulse.show(pulseState, connection: connection, canRecord: media.canStartQuickRecording)
+            pulse.frame = CGRect(x: 12, y: header.frame.maxY + stripRoom + 6, width: width - 24, height: PulseActions.height)
+        }
+        let pulseRoom: CGFloat = pulseVisible ? PulseActions.height + 6 : 0
+        let room = actions.place(in: view, headerBottom: header.frame.maxY + stripRoom + pulseRoom, safeTop: top, composerFrame: composer.frame)
         look.place(in: view, safeTop: top, coverBottom: room.top - 14) // ChatLook: the pills of the header, after ChatActions placed the name and the status
         look.placeFloor(in: view, composerTop: composer.frame.minY) // EdgeFade: the progressive edge above the composer
         list.setPad(top: Double(room.top), bottom: Double(room.bottom))

@@ -1,7 +1,7 @@
 name: Native UI regression check
 on:
   push:
-    branches: [perf/native-responsiveness]
+    branches: [perf/native-responsiveness, feature/pulse-instant]
   workflow_dispatch:
 
 # Isolated checks only. Demo accounts, no signing keys, deployment or build-output branches.

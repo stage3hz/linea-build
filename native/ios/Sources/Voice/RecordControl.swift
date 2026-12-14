@@ -227,6 +227,43 @@ final class RecordControl: NSObject {
 
     var isBusy: Bool { phase != .idle }
 
+    /// Explicit, hands-free start. The traditional press-and-hold path remains available.
+    /// The host's permission checks run before the recorder starts.
+    func startHandsFree(_ requested: Mode) {
+        guard phase == .idle, holdTimer == nil else { return }
+        mode = requested
+        showIdleIcon(animated: false)
+        onModeChanged?(mode)
+        guard onHoldStart?(mode) == true else { return }
+        Haptic.light()
+        begin(locked: true)
+    }
+
+    func stopForPreview() {
+        guard phase == .locked || phase == .holding else { return }
+        finish(.preview)
+    }
+
+    func cancelRecording() {
+        guard phase == .locked || phase == .holding else { return }
+        finish(.cancel)
+    }
+
+    func playPreview() {
+        guard phase == .preview else { return }
+        previewToggle?()
+    }
+
+    func sendReviewed() {
+        guard phase == .preview else { return }
+        onPreviewSend?()
+    }
+
+    func deleteReviewed() {
+        guard phase == .preview else { return }
+        onPreviewDelete?()
+    }
+
     // MARK: The button's look
 
     private func idleIcon() -> UIImage {

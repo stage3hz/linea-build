@@ -428,6 +428,7 @@ private final class TabIconView: UIView {
   let image = UIImageView()
   let badge = UILabel()
   let dot = UIView()
+  let words = UILabel()
   var onActivate: (() -> Void)?
 
   override init(frame: CGRect) {
@@ -435,6 +436,11 @@ private final class TabIconView: UIView {
     isUserInteractionEnabled = false
     image.contentMode = .center
     addSubview(image)
+    words.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .systemFont(ofSize: 10, weight: .semibold))
+    words.textAlignment = .center
+    words.adjustsFontSizeToFitWidth = true
+    words.minimumScaleFactor = 0.75
+    addSubview(words)
     badge.font = UIFont.systemFont(ofSize: 10, weight: .heavy)
     badge.textColor = .white
     badge.textAlignment = .center
@@ -452,7 +458,8 @@ private final class TabIconView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    image.frame = bounds
+    image.frame = CGRect(x: 0, y: 3, width: bounds.width, height: 36)
+    words.frame = CGRect(x: 2, y: 38, width: max(0, bounds.width - 4), height: 18)
     let size = badge.sizeThatFits(CGSize(width: 60, height: 18))
     let width = max(18, size.width + 10)
     badge.frame = CGRect(x: bounds.midX + 4, y: bounds.midY - 22, width: width, height: 18)
@@ -807,7 +814,7 @@ final class TabBarView: UIView, UIGestureRecognizerDelegate {
 
   // MARK: Layout
 
-  private var activeIndex: Int { return bar.firstIndex(of: active) ?? -1 }
+  private var activeIndex: Int { return bar.firstIndex(of: active) ?? bar.firstIndex(of: "more") ?? -1 }
   private var cell: CGFloat { return bar.isEmpty ? 0 : bounds.width / CGFloat(bar.count) }
   private func capsuleFrame(_ index: Int) -> CGRect {
     let slot = max(0, index)
@@ -1158,16 +1165,18 @@ final class TabBarView: UIView, UIGestureRecognizerDelegate {
     let awake = others.first { !$0.dot.isEmpty }?.dot ?? ""
     for (index, icon) in icons.enumerated() where index < bar.count {
       guard let item = entry(bar[index]) else { continue }
-      let on = item.id == active
+      let on = item.id == active || (item.id == "more" && !bar.contains(active))
+      icon.words.text = item.label
+      icon.words.textColor = ink.withAlphaComponent(on ? 1 : 0.82)
       // The filled drawing for the chosen tab where the symbol has one.
       let filled = UIImage(systemName: item.symbol + ".fill", withConfiguration: config)
       icon.image.image = on ? (filled ?? UIImage(systemName: item.symbol, withConfiguration: config)) : UIImage(systemName: item.symbol, withConfiguration: config)
       icon.image.tintColor = ink.withAlphaComponent(on ? 1 : 0.58)
       // The first tab also carries what waits in the sections without an icon.
-      let count = item.badge + (index == 0 ? waiting : 0)
+      let count = item.badge + (item.id == "more" || (index == 0 && !bar.contains("more")) ? waiting : 0)
       icon.badge.text = count > 0 ? badgeWords(count) : ""
       icon.badge.isHidden = count <= 0
-      let dot = count > 0 ? "" : (item.dot.isEmpty && index == 0 ? awake : item.dot)
+      let dot = count > 0 ? "" : (item.dot.isEmpty && (item.id == "more" || (index == 0 && !bar.contains("more"))) ? awake : item.dot)
       icon.dot.isHidden = dot.isEmpty
       icon.dot.backgroundColor = tabColor(dot)
       icon.setNeedsLayout()
@@ -1261,6 +1270,7 @@ final class TabBarView: UIView, UIGestureRecognizerDelegate {
   private func choose(_ index: Int) {
     guard index >= 0, index < bar.count else { return }
     let id = bar[index]
+    if id == "more" { openList(sticky: true); return }
     if index < icons.count {
       tabKick(icons[index].image, id: id) // ChatsPlus: the reference's own motion, not the system bounce
     }

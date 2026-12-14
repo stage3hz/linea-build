@@ -232,6 +232,26 @@ final class ChatMedia: NSObject, PHPickerViewControllerDelegate {
     var recordingTake: Bool { control.phase == .holding || control.phase == .locked }
     var recordingPreview: Bool { control.phase == .preview }
 
+    // The explicit controls and the existing gesture-driven composer share one recorder.
+    var preparingRecording: Bool { recording.isBusy && control.phase == .idle }
+    var canStartQuickRecording: Bool {
+        guard !recording.isBusy, let field else { return false }
+        return (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !(actions?.wantsSendButton ?? false)
+    }
+    func startQuickRecording(_ mode: RecordControl.Mode) {
+        guard canStartQuickRecording else {
+            say("Сначала отправьте или сохраните набранное сообщение.")
+            return
+        }
+        control.startHandsFree(mode)
+    }
+    func stopQuickRecording() { control.stopForPreview() }
+    func cancelQuickRecording() { control.cancelRecording() }
+    func playQuickPreview() { control.playPreview() }
+    func sendQuickPreview() { control.sendReviewed() }
+    func deleteQuickPreview() { control.deleteReviewed() }
+
     /// Places the record button and the strip (after the screen placed the composer). The microphone stands in
     /// the send button's place while there is nothing to send.
     func place(composerFrame: CGRect, in view: UIView) {

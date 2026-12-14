@@ -23,7 +23,8 @@ final class RootViewController: UIViewController {
         Section(id: "profile", label: "Настройки", symbol: "gearshape") { [messenger] in SettingsViewController(messenger: messenger) },
     ]
     /// The two sections that have an icon in the bar; the others are in the list under the first one.
-    private let inBar = ["chats", "profile"]
+    private let inBar = ["chats", "people", "profile", "more"]
+    private let moreEntry = TabEntry(id: "more", label: "Ещё", symbol: "ellipsis", badge: 0, dot: "")
 
     private let bar = TabBarView()
     /// ChatsPlus: «Удержи «Чаты» — остальные разделы» until the hold has been used (Sources/ChatsPlus/BarHint.swift).
@@ -47,7 +48,7 @@ final class RootViewController: UIViewController {
         stage.frame = view.bounds
         stage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(stage)
-        bar.setItems(sections.map { TabEntry(id: $0.id, label: $0.label, symbol: $0.symbol, badge: 0, dot: "") })
+        bar.setItems(sections.map { TabEntry(id: $0.id, label: $0.label, symbol: $0.symbol, badge: 0, dot: "") } + [moreEntry])
         bar.setBar(inBar)
         bar.setDark(Theme.dark) // Settings: the theme that is on (Settings/ThemeStore.swift)
         #if targetEnvironment(simulator)
@@ -140,7 +141,7 @@ final class RootViewController: UIViewController {
         let requests: Int = FriendRequests.shared.incoming.count, unread: Int = ChannelsStore.shared.badge
         // Rooms: a quiet green dot on «Каналы» while somebody is inside one of the rooms.
         let roomsDot: String = Rooms.shared.awake ? RoomRules.talkHex : ""
-        bar.setItems(sections.map { TabEntry(id: $0.id, label: $0.label, symbol: $0.symbol, badge: $0.id == "people" ? requests : ($0.id == "channels" ? unread : ($0.id == "chats" ? UnreadTotal.shared.total : 0)), dot: $0.id == "channels" ? roomsDot : "") })
+        bar.setItems(sections.map { TabEntry(id: $0.id, label: $0.label, symbol: $0.symbol, badge: $0.id == "people" ? requests : ($0.id == "channels" ? unread : ($0.id == "chats" ? UnreadTotal.shared.total : 0)), dot: $0.id == "channels" ? roomsDot : "") } + [moreEntry])
     }
 
     #if targetEnvironment(simulator)

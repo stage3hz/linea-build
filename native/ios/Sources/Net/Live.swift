@@ -26,6 +26,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     private var stopped = true
     private var lastReceive = Date()
     private var beat: Timer?
+    private var reconnect: DispatchWorkItem?
+    private var connectDeadline: DispatchWorkItem?
     /// Called on the main queue.
     var onEvent: ((Event) -> Void)?
 
@@ -49,7 +51,19 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     @objc private func networkBack() {
         guard !stopped, !closed else { return }
         attempts = 0
-        if socket == nil { connect() }
+        reconnect?.cancel()
+        reconnect = nil
+        if let task = socket {
+            // A path change can leave an apparently open socket stranded. Check the actual connection.
+            // Keep a healthy socket, including one carrying call signalling.
+            task.sendPing { [weak self, weak task] error in
+                guard error != nil else { return }
+                DispatchQueue.main.async {
+                    guard let self, let task else { return }
+                    self.failed(task)
+                }
+            }
+        } else { connect() }
     }
 
     /// Offline: the address the current line was opened to, and whether it ever opened.
@@ -59,6 +73,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     deinit {
         NotificationCenter.default.removeObserver(self)
         beat?.invalidate()
+        reconnect?.cancel()
+        connectDeadline?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
     }
 
@@ -95,6 +111,8 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         stopped = true
         line = "offline"
         beat?.invalidate()
+        reconnect?.cancel(); reconnect = nil
+        connectDeadline?.cancel(); connectDeadline = nil
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
     }
@@ -102,6 +120,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     private func connect() {
         let target = server.endpoint
         guard !stopped, socket == nil, target.hasPrefix("https://"), let url = URL(string: "wss://" + String(target.dropFirst("https://".count)) + "/ws") else { return }
+        reconnect?.cancel(); reconnect = nil
         let task = session.webSocketTask(with: url)
         socket = task
         socketTarget = target
@@ -110,6 +129,16 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         lastReceive = Date()
         task.resume()
         listen(task)
+        // A TCP/TLS upgrade is not an authenticated live connection. Bound both stages.
+        let deadline = DispatchWorkItem { [weak self, weak task] in
+            guard let self, let task, self.socket === task, self.line != "connected" else { return }
+            self.failed(task)
+        }
+        connectDeadline?.cancel()
+        connectDeadline = deadline
+        let tier = NetQuality.shared.tier
+        let timeout: Double = tier == "slow" ? 40 : tier == "medium" ? 25 : 15
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: deadline)
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
@@ -120,18 +149,29 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         var auth: [String: Any] = ["type": "auth", "token": token, "lean": true]
         if let proof = server.currentProof { auth["proof"] = proof }
         guard let frame = Core.text(auth) else { return }
-        webSocketTask.send(.string(frame)) { _ in }
+        webSocketTask.send(.string(frame)) { [weak self, weak webSocketTask] error in
+            guard error != nil else { return }
+            DispatchQueue.main.async {
+                guard let self, let webSocketTask else { return }
+                self.failed(webSocketTask)
+            }
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard task === socket else { return }
-        socket = nil
-        retry()
+        guard let task = task as? URLSessionWebSocketTask else { return }
+        failed(task)
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        guard webSocketTask === socket else { return }
+        failed(webSocketTask)
+    }
+
+    private func failed(_ task: URLSessionWebSocketTask) {
+        guard task === socket else { return }
         socket = nil
+        connectDeadline?.cancel(); connectDeadline = nil
+        task.cancel(with: .goingAway, reason: nil)
         retry()
     }
 
@@ -144,16 +184,18 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         let moved = !opened && !target.isEmpty && server.endpoint != target
         let pause = moved ? 0.3 : min(pow(2, Double(attempts)), 15)
         if !moved { attempts += 1 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in self?.connect() }
+        reconnect?.cancel()
+        let next = DispatchWorkItem { [weak self] in self?.connect() }
+        reconnect = next
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause, execute: next)
     }
 
     private func tick() {
-        guard let socket else { return connect() }
+        guard let socket else { if reconnect == nil { connect() }; return }
         // A line that has been silent for too long is taken down and opened again.
         if Date().timeIntervalSince(lastReceive) > 45 {
-            socket.cancel(with: .goingAway, reason: nil)
-            self.socket = nil
-            return connect()
+            failed(socket)
+            return
         }
         socket.send(.string("{\"type\":\"ping\"}")) { _ in }
     }
@@ -162,7 +204,7 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         task.receive { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, task === self.socket else { return }
-                guard case .success(let message) = result else { return }
+                guard case .success(let message) = result else { self.failed(task); return }
                 self.lastReceive = Date()
                 if case .string(let text) = message, let data = Core.value(text) as? [String: Any], let type = data["type"] as? String { self.handle(type, data) }
                 self.listen(task)
@@ -171,6 +213,12 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
     }
 
     private func handle(_ type: String, _ data: [String: Any]) {
+        // Call and room listeners must see the authenticated state before the ready event.
+        if type == "ready" {
+            connectDeadline?.cancel(); connectDeadline = nil
+            attempts = 0
+            line = "connected"
+        }
         // Channels (Sources/Channels): events about communities go to that section as they come.
         if type == "ready" || type.hasPrefix("community") { NotificationCenter.default.post(name: Live.communityEvent, object: nil, userInfo: ["event": data]) }
         // Calls (Sources/Calls): a message may be a call's step; `call.reach` says how far an outgoing call got.
@@ -188,8 +236,6 @@ final class Live: NSObject, URLSessionWebSocketDelegate {
         if type.hasPrefix("history.") { NotificationCenter.default.post(name: HistoryTransfer.event, object: nil, userInfo: ["event": data]) }
         switch type {
         case "ready":
-            attempts = 0
-            line = "connected"
             activity.resume()
             onEvent?(.ready)
         case "message":

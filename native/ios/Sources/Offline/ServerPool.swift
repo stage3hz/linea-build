@@ -140,7 +140,7 @@ final class ServerPool: NSObject, URLSessionTaskDelegate {
     private func pathChanged(_ path: NWPath) {
         let key: String
         if path.status == .satisfied {
-            key = "net|" + path.availableInterfaces.map { "\($0.type)" }.joined(separator: ",")
+            key = "net|" + [NWInterface.InterfaceType.wifi, .cellular, .wiredEthernet, .other, .loopback].filter { path.usesInterfaceType($0) }.map { "\($0)" }.joined(separator: ",")
         } else {
             key = "offline"
         }

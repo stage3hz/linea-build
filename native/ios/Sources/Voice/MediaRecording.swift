@@ -93,7 +93,7 @@ final class MediaRecording: NSObject {
         case .none:
             // The system asks once; the finger has left the button by then, so the person holds it again.
             VoiceRecorder.ask { [weak self] (granted: Bool) -> Void in
-                if !granted { self?.say?(VoiceRecorder.noAccess) }
+                self?.say?(granted ? "Микрофон доступен. Нажмите «Голосовое» или удерживайте микрофон для записи." : VoiceRecorder.noAccess)
             }
             return false
         case .some(false):
@@ -120,7 +120,7 @@ final class MediaRecording: NSObject {
         switch NoteRecorder.allowed {
         case .none:
             NoteRecorder.ask { [weak self] (granted: Bool) -> Void in
-                if !granted { self?.say?(NoteRecorder.noAccess) }
+                self?.say?(granted ? "Камера доступна. Нажмите «Кружок» или удерживайте кнопку видео для записи." : NoteRecorder.noAccess)
             }
             return false
         case .some(false):

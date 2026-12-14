@@ -51,7 +51,7 @@ extension Theme {
 /// The bar at the bottom: its size and place.
 enum BarMetrics {
     static let height: CGFloat = 62
-    static let width: CGFloat = 176
+    static let width: CGFloat = 288
     /// From the bar's lower edge to the screen's: the previous app's rule (chatLayout.ts `tabBarMarginBottom`) — 10
     /// above the safe area, but no more than 30 from the screen's edge on a phone with a home indicator.
     static func bottomGap(safeBottom: CGFloat) -> CGFloat {

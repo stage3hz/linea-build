@@ -17,7 +17,7 @@ final class BarHintView: UIView {
         isUserInteractionEnabled = false
         layer.cornerRadius = 14
         layer.borderWidth = 1
-        words.text = "Удержи «Чаты» — остальные разделы"
+        words.text = "Музыка, каналы и AI — в разделе «Ещё»"
         words.font = AppFont.text(12.5, .semibold)
         words.textAlignment = .center
         addSubview(words)
