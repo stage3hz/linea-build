@@ -226,9 +226,14 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             host.addGestureRecognizer(pull)
         }
 
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: MusicPlayer.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(playerUpdated(_:)), name: MusicPlayer.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(coverArrived(_:)), name: MusicCovers.ready, object: nil)
         refresh()
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "musicprogresscheck") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.simulatorProgressCheck() }
+        }
+        #endif
     }
 
     // MARK: Showing
@@ -258,10 +263,45 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
     private var chipMark = ""
+    #if targetEnvironment(simulator)
+    private var fullRefreshes = 0
+    private var progressRefreshes = 0
 
-    @objc private func refresh() {
+    private func simulatorProgressCheck() {
+        guard player.demo else { return }
+        let fullBefore = fullRefreshes, progressBefore = progressRefreshes
+        let initial = player.position
+        for index in 1...20 { player.simulatorProgress(initial + Double(index) * 0.4) }
+        let correct = fullRefreshes == fullBefore && progressRefreshes - progressBefore == 20
+            && seek.simulatorPosition == initial + 8
+        // A non-clock change must still reach the full render path.
+        let previous = player.shuffle
+        player.toggleShuffle()
+        let stateUpdated = player.shuffle != previous && fullRefreshes > fullBefore
+        player.toggleShuffle()
+        player.simulatorProgress(initial)
+        NSLog("Linea: music progress isolation %@", correct && stateUpdated ? "20/20" : "FAILED")
+    }
+    #endif
+
+    @objc private func playerUpdated(_ note: Notification) {
+        guard isViewLoaded else { return }
+        if note.userInfo?["progressOnly"] as? Bool == true, player.current != nil {
+            seek.show(position: player.position, duration: player.duration)
+            #if targetEnvironment(simulator)
+            progressRefreshes += 1
+            #endif
+            return
+        }
+        refresh()
+    }
+
+    private func refresh() {
         guard isViewLoaded else { return }
         guard let track = player.current else { dismiss(animated: true); return }
+        #if targetEnvironment(simulator)
+        fullRefreshes += 1
+        #endif
         let favorite = player.isFavorite(track)
         cover.bind(track)
         paintBackdrop(track)
@@ -654,10 +694,10 @@ final class PlayerSeekView: UIView {
 
     var height: CGFloat { return 44 - 4 + ceil(PlayerSeekView.timeFont.lineHeight) }
 
-    private static var timeFont: UIFont {
+    private static let timeFont: UIFont = {
         let even = UIFont.systemFont(ofSize: 12).fontDescriptor.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]])
         return UIFont(descriptor: even, size: 12)
-    }
+    }()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -688,7 +728,14 @@ final class PlayerSeekView: UIView {
 
     required init?(coder: NSCoder) { return nil }
 
+    private var hasShown = false
+    #if targetEnvironment(simulator)
+    var simulatorPosition: Double { position }
+    #endif
+
     func show(position: Double, duration: Double) {
+        guard !hasShown || self.position != position || self.duration != duration else { return }
+        hasShown = true
         self.position = position
         self.duration = duration
         paint()
@@ -696,10 +743,14 @@ final class PlayerSeekView: UIView {
 
     private func paint() {
         let shown = drag ?? position
-        elapsed.text = MusicCatalog.time(shown)
-        total.text = duration > 0 ? MusicCatalog.time(duration) : "—:—"
-        knob.alpha = duration > 0 ? 1 : 0.35
-        accessibilityValue = MusicCatalog.time(shown) + " из " + (duration > 0 ? MusicCatalog.time(duration) : "неизвестной длительности")
+        let currentWords = MusicCatalog.time(shown)
+        let totalWords = duration > 0 ? MusicCatalog.time(duration) : "—:—"
+        if elapsed.text != currentWords { elapsed.text = currentWords }
+        if total.text != totalWords { total.text = totalWords }
+        let alpha: CGFloat = duration > 0 ? 1 : 0.35
+        if knob.alpha != alpha { knob.alpha = alpha }
+        let value = currentWords + " из " + (duration > 0 ? totalWords : "неизвестной длительности")
+        if accessibilityValue != value { accessibilityValue = value }
         setNeedsLayout()
     }
 

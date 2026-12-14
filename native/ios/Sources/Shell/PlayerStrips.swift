@@ -55,7 +55,7 @@ final class TopPlayerBar: UIView {
         done.backgroundColor = Theme.accent
         done.layer.cornerRadius = 1
         track.addSubview(done)
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: MusicPlayer.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(playerUpdated(_:)), name: MusicPlayer.changed, object: nil)
         refresh()
     }
 
@@ -78,7 +78,15 @@ final class TopPlayerBar: UIView {
         done.frame = CGRect(x: 0, y: 0, width: track.bounds.width * CGFloat(part), height: 2)
     }
 
-    @objc private func refresh() {
+    @objc private func playerUpdated(_ note: Notification) {
+        if note.userInfo?["progressOnly"] as? Bool == true, MusicPlayer.shared.current != nil {
+            setNeedsLayout()
+            return
+        }
+        refresh()
+    }
+
+    private func refresh() {
         let player = MusicPlayer.shared
         let has = player.current != nil
         if hadTrack != has {

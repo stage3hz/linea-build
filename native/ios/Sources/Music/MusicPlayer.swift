@@ -53,7 +53,7 @@ final class MusicPlayer: NSObject {
     private override init() {
         super.init()
         engine.automaticallyWaitsToMinimizeStalling = true
-        _ = engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.4, preferredTimescale: 600), queue: .main) { [weak self] _ in self?.tell(info: false) }
+        _ = engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.4, preferredTimescale: 600), queue: .main) { [weak self] _ in self?.tell(info: false, progressOnly: true) }
         watchers.append(engine.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in DispatchQueue.main.async { self?.tell(info: true) } })
         NotificationCenter.default.addObserver(self, selector: #selector(ended(_:)), name: .AVPlayerItemDidPlayToEndTime, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(broke(_:)), name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
@@ -109,9 +109,12 @@ final class MusicPlayer: NSObject {
         tell(info: false)
     }
 
-    private func tell(info: Bool) {
+    // Keep the existing notification for every listener; only mark the regular AVPlayer clock ticks.
+    // KVO, changes to the queue, playback errors, metadata, and user actions still send a full update.
+    private func tell(info: Bool, progressOnly: Bool = false) {
         if info { updateNowPlaying() }
-        NotificationCenter.default.post(name: MusicPlayer.changed, object: nil)
+        NotificationCenter.default.post(name: MusicPlayer.changed, object: nil,
+                                        userInfo: progressOnly ? ["progressOnly": true] : nil)
     }
 
     private static func unique(_ tracks: [MusicTrack]) -> [MusicTrack] {
@@ -557,6 +560,12 @@ final class MusicPlayer: NSObject {
     }
 
     #if targetEnvironment(simulator)
+    func simulatorProgress(_ seconds: Double) {
+        guard demo else { return }
+        demoPosition = seconds
+        tell(info: false, progressOnly: true)
+    }
+
     func simulatorShow(_ tracks: [MusicTrack], current track: MusicTrack, position: Double, favorites liked: [MusicTrack]) {
         demo = true
         demoPosition = position

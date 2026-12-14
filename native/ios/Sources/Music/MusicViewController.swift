@@ -189,7 +189,7 @@ final class MiniPlayerView: UIView {
         down.direction = .down
         addGestureRecognizer(down)
         accessibilityHint = "Смахни вниз, чтобы остановить музыку и убрать плеер"
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: MusicPlayer.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(playerUpdated(_:)), name: MusicPlayer.changed, object: nil)
         refresh()
     }
 
@@ -203,7 +203,15 @@ final class MiniPlayerView: UIView {
         done.frame = CGRect(x: 0, y: 0, width: track.bounds.width * CGFloat(part), height: 2)
     }
 
-    @objc private func refresh() {
+    @objc private func playerUpdated(_ note: Notification) {
+        if note.userInfo?["progressOnly"] as? Bool == true, MusicPlayer.shared.current != nil {
+            setNeedsLayout()
+            return
+        }
+        refresh()
+    }
+
+    private func refresh() {
         let player = MusicPlayer.shared
         isHidden = player.current == nil
         guard let current = player.current else { return }

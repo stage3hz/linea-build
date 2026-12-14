@@ -46,6 +46,45 @@ enum SimulatorWatch {
         }
         made.resume()
         clock = made
+        if UserDefaults.standard.bool(forKey: "perfmetrics") {
+            SimulatorFrameIntervals.shared.start()
+        }
+    }
+}
+
+/// A callback-cadence probe, not GPU FPS. Enabled only for the dedicated simulator control.
+/// It does not change the requested refresh rate, and logs once per two-second window.
+private final class SimulatorFrameIntervals: NSObject {
+    static let shared = SimulatorFrameIntervals()
+    private var link: CADisplayLink?
+    private var previous: CFTimeInterval = 0
+    private var began: CFTimeInterval = 0
+    private var intervals: [Double] = []
+
+    func start() {
+        guard link == nil else { return }
+        let made = CADisplayLink(target: self, selector: #selector(frame(_:)))
+        made.add(to: .main, forMode: .common)
+        link = made
+    }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        if previous == 0 {
+            previous = now
+            began = now
+            return
+        }
+        intervals.append((now - previous) * 1000)
+        previous = now
+        guard now - began >= 2, !intervals.isEmpty else { return }
+        let sorted = intervals.sorted()
+        let p95 = sorted[min(sorted.count - 1, Int(ceil(Double(sorted.count) * 0.95)) - 1)]
+        let nominal = (link.targetTimestamp - link.timestamp) * 1000
+        NSLog("Linea: frame callbacks %d in %.0f ms, p95 %.2f ms, max %.2f ms, nominal %.2f ms",
+              sorted.count, (now - began) * 1000, p95, sorted.last ?? 0, nominal)
+        intervals.removeAll(keepingCapacity: true)
+        began = now
     }
 }
 
