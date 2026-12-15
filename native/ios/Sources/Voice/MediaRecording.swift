@@ -11,6 +11,7 @@ final class MediaRecording: NSObject {
     private let recorder = VoiceRecorder()
     private let draft = VoiceDraft()
     private var note: NoteRecorder?
+    private var noteMinimumTop: CGFloat = 0
     /// The parts of a stopped round video («record more» adds one), the file the circle plays (the parts joined),
     /// the kept part.
     private var noteParts: [URL] = []
@@ -134,6 +135,7 @@ final class MediaRecording: NSObject {
         guard let host, let composer else { return false }
         willStart?()
         let made = NoteRecorder(host: host, composer: composer)
+        made.minimumTop = noteMinimumTop
         made.onLimit = { [weak self] in self?.control.limitReached() }
         made.onFailure = { [weak self] (words: String) -> Void in self?.say?(words) }
         note = made
@@ -148,6 +150,7 @@ final class MediaRecording: NSObject {
     func demoNote() {
         guard let host, let composer, note == nil else { return }
         let made = NoteRecorder(host: host, composer: composer)
+        made.minimumTop = noteMinimumTop
         made.onFailure = { [weak self] (words: String) -> Void in self?.say?(words) }
         note = made
         control.demoHoldingVideo()
@@ -172,9 +175,18 @@ final class MediaRecording: NSObject {
     }
 
     /// The composer's place changed (after the host's layout).
-    func layout() {
+    func layout(minimumTop: CGFloat = 0) {
+        noteMinimumTop = minimumTop
+        note?.minimumTop = minimumTop
         note?.layout()
     }
+
+    #if targetEnvironment(simulator)
+    func noteLayoutCheck(minimumTop: CGFloat) -> Bool {
+        note?.simulatorLayoutCheck(minimumTop: minimumTop) == true
+            && NoteRecorder.simulatorGeometryCheck()
+    }
+    #endif
 
     // MARK: Ending
 
@@ -394,3 +406,4 @@ final class MediaRecording: NSObject {
         if control.isBusy { control.reset() }
     }
 }
+

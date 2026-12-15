@@ -19,6 +19,8 @@ final class NoteRecorder: NSObject {
 
     private let camera = NoteCamera()
     private weak var host: UIView?
+    /// The chat reserves space above the camera. Zero keeps the original layout in other composers.
+    var minimumTop: CGFloat = 0
     private weak var composer: UIView?
     private let blur = UIVisualEffectView(effect: nil)
     private let circle = UIView()
@@ -181,17 +183,32 @@ final class NoteRecorder: NSObject {
 
     @objc private func relayout() { layout() }
 
+    /// Camera geometry without a capture session. The controls are 40 pt tall, 8 pt above the composer.
+    static func circleFrame(width: CGFloat, height: CGFloat, statusBar: CGFloat, composerTop: CGFloat, minimumTop: CGFloat) -> CGRect {
+        let widest = max(0, min(369, width - 24))
+        guard minimumTop > 0 else {
+            return CGRect(x: (width - widest) / 2, y: max(statusBar, height * 0.4 - widest / 2), width: widest, height: widest)
+        }
+        let top = max(0, max(statusBar, minimumTop))
+        // Keep another 8 pt between the camera and the controls.
+        let bottom = max(0, min(height, composerTop - 8 - 40 - 8))
+        let side = min(widest, max(0, bottom - top))
+        let y = side > 0 ? min(max(top, height * 0.4 - side / 2), bottom - side) : top
+        return CGRect(x: (width - side) / 2, y: y, width: side, height: side)
+    }
+
     /// Places everything (after the host's layout too).
     func layout() {
         guard let host, let composer else { return }
         let width = host.bounds.width, height = host.bounds.height
-        let side = min(369, width - 24)
         let statusBar = host.window?.windowScene?.statusBarManager?.statusBarFrame.height ?? host.safeAreaInsets.top
-        let available = height
-        let y = max(statusBar, available * 0.4 - side / 2)
-        let center = CGPoint(x: width / 2, y: y + side / 2)
+        let panelTop = composer.convert(composer.bounds, to: host).minY
+        let frame = Self.circleFrame(width: width, height: height, statusBar: statusBar, composerTop: panelTop, minimumTop: minimumTop)
+        let side = frame.width, y = frame.minY
+        let center = CGPoint(x: frame.midX, y: frame.midY)
         circle.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        if circle.layer.animation(forKey: "position") == nil { circle.center = center }
+        circle.isHidden = side <= 0
+        if minimumTop > 0 || circle.layer.animation(forKey: "position") == nil { circle.center = center }
         circle.layer.cornerRadius = side / 2
         camera.layout(circle.bounds)
         playerLayer?.frame = circle.bounds
@@ -199,7 +216,8 @@ final class NoteRecorder: NSObject {
         CATransaction.setDisableActions(true)
         ring.bounds = circle.bounds
         ring.position = CGPoint(x: side / 2, y: side / 2)
-        ring.path = UIBezierPath(ovalIn: circle.bounds.insetBy(dx: 4, dy: 4)).cgPath
+        let ringInset = min(4, side / 2)
+        ring.path = UIBezierPath(ovalIn: circle.bounds.insetBy(dx: ringInset, dy: ringInset)).cgPath
         ring.setAffineTransform(CGAffineTransform(rotationAngle: -.pi / 2))
         CATransaction.commit()
         zoomPill.frame = CGRect(x: (side - 46) / 2, y: side - 24 - 9, width: 46, height: 18)
@@ -207,7 +225,6 @@ final class NoteRecorder: NSObject {
         let problemHeight = ceil(problem.sizeThatFits(CGSize(width: problemWidth, height: 200)).height)
         problem.frame = CGRect(x: (width - problemWidth) / 2, y: y + side + 18, width: problemWidth, height: problemHeight)
         // The buttons: 8 pt above the composer, 8 pt from the left (26 on a phone without a home indicator).
-        let panelTop = composer.convert(composer.bounds, to: host).minY
         let sideInset: CGFloat = host.safeAreaInsets.bottom <= 32 ? 26 : 8
         let buttonY = panelTop - 8 - 40
         flipGlass.bounds = CGRect(x: 0, y: 0, width: 40, height: 40)
@@ -219,6 +236,54 @@ final class NoteRecorder: NSObject {
         flashButton.bounds = flashGlass.bounds
         flashButton.center = flashGlass.center
     }
+
+    #if targetEnvironment(simulator)
+    /// Checks the laid-out demo camera. No capture session or real camera is needed.
+    func simulatorLayoutCheck(minimumTop: CGFloat) -> Bool {
+        guard let host, let composer, blur.superview === host, !blur.isHidden, blur.alpha > 0.01,
+              !circle.isHidden, circle.bounds.width > 0, circle.bounds.height > 0 else { return false }
+        let frame = circle.convert(circle.bounds, to: host)
+        let controlsTop = min(flipButton.convert(flipButton.bounds, to: host).minY,
+                              flashButton.convert(flashButton.bounds, to: host).minY)
+        let composerTop = composer.convert(composer.bounds, to: host).minY
+        let tolerance: CGFloat = 0.5
+        return abs(frame.width - frame.height) <= tolerance
+            && frame.minX >= -tolerance && frame.maxX <= host.bounds.width + tolerance
+            && frame.minY >= minimumTop - tolerance
+            && frame.maxY <= controlsTop - 8 + tolerance
+            && frame.maxY <= composerTop - 8 - 40 - 8 + tolerance
+    }
+
+    /// Layout invariants for ordinary, short and crowded screens, plus the original no-reservation frame.
+    static func simulatorGeometryCheck() -> Bool {
+        let cases: [(width: CGFloat, height: CGFloat, statusBar: CGFloat, composerTop: CGFloat, minimumTop: CGFloat)] = [
+            (393, 852, 59, 774, 197),
+            (375, 667, 20, 607, 158),
+            (393, 852, 59, 774, 430),
+            (320, 568, 20, 300, 220),
+            (320, 568, 20, 240, 220),
+            (20, 200, 0, 150, 30),
+        ]
+        let tolerance: CGFloat = 0.01
+        for item in cases {
+            let frame = circleFrame(width: item.width, height: item.height, statusBar: item.statusBar,
+                                    composerTop: item.composerTop, minimumTop: item.minimumTop)
+            guard frame.width >= 0, frame.height >= 0, abs(frame.width - frame.height) <= tolerance,
+                  abs(frame.midX - item.width / 2) <= tolerance else { return false }
+            if frame.width > 0 {
+                guard frame.minX >= 12 - tolerance, frame.maxX <= item.width - 12 + tolerance,
+                      frame.minY >= max(item.statusBar, item.minimumTop) - tolerance,
+                      frame.maxY <= item.composerTop - 56 + tolerance,
+                      frame.maxY <= item.height + tolerance else { return false }
+            }
+        }
+        let crowded = circleFrame(width: 320, height: 568, statusBar: 20, composerTop: 240, minimumTop: 220)
+        guard crowded.width == 0, crowded.height == 0 else { return false }
+        let legacy = circleFrame(width: 393, height: 852, statusBar: 59, composerTop: 200, minimumTop: 0)
+        return abs(legacy.minX - 12) <= tolerance && abs(legacy.minY - 156.3) <= tolerance
+            && abs(legacy.width - 369) <= tolerance && abs(legacy.height - 369) <= tolerance
+    }
+    #endif
 
     private func fail(_ words: String) {
         problem.text = words
@@ -534,3 +599,4 @@ extension NoteRecorder {
         }
     }
 }
+

@@ -254,7 +254,7 @@ final class ChatMedia: NSObject, PHPickerViewControllerDelegate {
 
     /// Places the record button and the strip (after the screen placed the composer). The microphone stands in
     /// the send button's place while there is nothing to send.
-    func place(composerFrame: CGRect, in view: UIView) {
+    func place(composerFrame: CGRect, in view: UIView, recordingTop: CGFloat = 0) {
         guard let composer, let field, let sendButton else { return }
         let empty = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         var canRecord = messenger != nil
@@ -280,9 +280,15 @@ final class ChatMedia: NSObject, PHPickerViewControllerDelegate {
         }
         control.place(button: CGRect(x: width - side, y: height - side, width: side, height: side), field: pill, trash: CGRect(x: 0, y: height - side, width: side, height: side))
         composer.bringSubviewToFront(control.button)
-        recording.layout()
+        recording.layout(minimumTop: recordingTop)
         if !toast.isHidden { placeToast(in: view) }
     }
+
+    #if targetEnvironment(simulator)
+    func noteLayoutCheck(minimumTop: CGFloat) -> Bool {
+        recording.noteLayoutCheck(minimumTop: minimumTop)
+    }
+    #endif
 
     private func placeToast(in view: UIView) {
         let width = view.bounds.width - 24
@@ -730,3 +736,4 @@ final class ChatMedia: NSObject, PHPickerViewControllerDelegate {
     }
     #endif
 }
+

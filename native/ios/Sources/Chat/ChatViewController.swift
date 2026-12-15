@@ -223,10 +223,6 @@ final class ChatViewController: UIViewController {
         field.frame = CGRect(x: pill.minX + 14, y: 0, width: max(0, pill.width - 28), height: composerHeight)
         send.frame = CGRect(x: composer.bounds.width - ComposerPills.side, y: composerHeight - ComposerPills.side, width: ComposerPills.side, height: ComposerPills.side)
         attachments.place(field: field, height: composerHeight)
-        // Voice/Video: the record button and the strip of a take.
-        media.place(composerFrame: composer.frame, in: view)
-        // Composer: the microphone's round glass only while the record button stands there.
-        pills.place(width: composer.bounds.width, height: composerHeight, microphone: send.isHidden && !media.recordingPreview, hidden: false, recording: media.recordingTake)
         list.frame = view.bounds
         // ChatActions: the status under the name, the pinned message, the bar above the field, the way down.
         // Music: the player strip under the header; what ChatActions places there moves down by its room.
@@ -248,6 +244,9 @@ final class ChatViewController: UIViewController {
             pulse.frame = CGRect(x: 12, y: header.frame.maxY + stripRoom + 6, width: width - 24, height: pulseHeight)
         }
         let pulseRoom: CGFloat = pulseVisible ? pulseHeight + 6 : 0
+        // Keep the camera below the explicit recording actions, including larger text.
+        media.place(composerFrame: composer.frame, in: view, recordingTop: pulseVisible ? pulse.frame.maxY + 12 : 0)
+        pills.place(width: composer.bounds.width, height: composerHeight, microphone: send.isHidden && !media.recordingPreview, hidden: false, recording: media.recordingTake)
         let room = actions.place(in: view, headerBottom: header.frame.maxY + stripRoom + pulseRoom, safeTop: top, composerFrame: composer.frame)
         look.place(in: view, safeTop: top, coverBottom: room.top - 14) // ChatLook: the pills of the header, after ChatActions placed the name and the status
         look.placeFloor(in: view, composerTop: composer.frame.minY) // EdgeFade: the progressive edge above the composer
@@ -284,6 +283,15 @@ final class ChatViewController: UIViewController {
             let okay = !pulse.isHidden && PulseActions.simulatorCheck(width: pulse.bounds.width)
             NSLog("Linea: pulse controls %@", okay ? "4/4" : "FAILED")
         }
+        if UserDefaults.standard.bool(forKey: "pulsenotecheck") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self else { return }
+                self.view.layoutIfNeeded()
+                let okay = !self.pulse.isHidden && self.media.recordingTake
+                    && self.media.noteLayoutCheck(minimumTop: self.pulse.frame.maxY + 12)
+                NSLog("Linea: pulse note layout %@", okay ? "passed" : "FAILED")
+            }
+        }
         #endif
     }
 
@@ -307,3 +315,4 @@ final class ChatViewController: UIViewController {
         actions.submit()
     }
 }
+
