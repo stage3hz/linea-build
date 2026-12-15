@@ -46,10 +46,10 @@ jobs:
       # the arm64 device target and runs simulator checks without that queue.
       matrix:
         include:
-          - { runner: macos-15-intel, sdk: iphonesimulator }
-          - { runner: macos-15-intel, sdk: iphoneos }
+          - { runner: macos-15-intel, sdk: iphonesimulator, timeout: 60 }
+          - { runner: macos-15-intel, sdk: iphoneos, timeout: 40 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,6 +67,11 @@ jobs:
           XC=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
           sudo xcode-select -s "$XC/Contents/Developer"
           xcodebuild -version
+          if [ "$SDK" = iphonesimulator ]; then
+            # Start only the simulator OS while the app builds. Installation and
+            # the unchanged screen readiness checks still happen in the walk.
+            python3 tools/native-ui-walk.py --boot-only
+          fi
           ARCH=$(uname -m)
           if [ "$SDK" = iphoneos ]; then
             TARGET=aarch64-apple-ios
@@ -152,3 +157,4 @@ jobs:
           path: results
           retention-days: 7
           if-no-files-found: warn
+
