@@ -42,11 +42,12 @@ jobs:
   ios:
     strategy:
       fail-fast: false
+      # Hosted ARM jobs were cancelled before acquiring a runner. Intel builds
+      # the arm64 device target and runs simulator checks without that queue.
       matrix:
         include:
-          - { runner: macos-26, sdk: iphonesimulator }
           - { runner: macos-15-intel, sdk: iphonesimulator }
-          - { runner: macos-26, sdk: iphoneos }
+          - { runner: macos-15-intel, sdk: iphoneos }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -54,7 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check bounded crypto priority lane
-        if: matrix.runner == 'macos-26' && matrix.sdk == 'iphonesimulator'
+        if: matrix.sdk == 'iphonesimulator'
         run: |
           swiftc native/ios/Sources/Crypto/CryptoFirstLane.swift tools/crypto-first-lane-check.swift -o "$RUNNER_TEMP/crypto-lane-check"
           "$RUNNER_TEMP/crypto-lane-check"
@@ -139,13 +140,13 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - name: Revisit screens with previous main thread stalls
-        if: matrix.runner == 'macos-26' && matrix.sdk == 'iphonesimulator'
+        if: matrix.sdk == 'iphonesimulator'
         run: |
           set -euo pipefail
           mkdir -p results
           python3 tools/native-ui-walk.py native/ios/build/dd/Build/Products/Release-iphonesimulator/Invizent.app results
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.runner == 'macos-26' && matrix.sdk == 'iphonesimulator'
+        if: always() && matrix.sdk == 'iphonesimulator'
         with:
           name: ui-walk-${{ github.sha }}
           path: results
