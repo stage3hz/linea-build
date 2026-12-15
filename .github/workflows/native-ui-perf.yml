@@ -42,11 +42,11 @@ jobs:
   ios:
     strategy:
       fail-fast: false
-      # Hosted ARM jobs were cancelled before acquiring a runner. Intel builds
-      # the arm64 device target and runs simulator checks without that queue.
+      # Keep the device cross-build on Intel. The simulator uses macOS 26
+      # with Xcode newer than 26.3 for the documented CoreSimulator fixes.
       matrix:
         include:
-          - { runner: macos-15-intel, sdk: iphonesimulator, timeout: 60 }
+          - { runner: macos-26-intel, sdk: iphonesimulator, timeout: 60 }
           - { runner: macos-15-intel, sdk: iphoneos, timeout: 40 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
@@ -82,7 +82,7 @@ jobs:
           fi
           if [ "$ARCH" = x86_64 ]; then
             # Intel Homebrew builds cmake, protobuf and XcodeGen from source on this image.
-            # Use pinned upstream tools so this job measures the app on Xcode 26.3.
+            # Use pinned upstream tools with the selected Xcode.
             BIN="$RUNNER_TEMP/ios-tools"
             mkdir -p "$BIN"
             curl -fsSL --retry 3 -o "$BIN/protoc.zip" https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protoc-36.2-osx-x86_64.zip
