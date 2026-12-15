@@ -32,6 +32,11 @@ enum SimulatorWatch {
         _ = centre.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { (_: Notification) -> Void in
             NSLog("Linea: app in background")
         }
+        // Scene connection may install the observer after activation has already occurred.
+        // Report the current state too so a visible app is not missing only its initial notification.
+        if UIApplication.shared.applicationState == .active {
+            NSLog("Linea: app active (observed at watchdog start)")
+        }
         let made = DispatchSource.makeTimerSource(queue: queue)
         made.schedule(deadline: .now() + 1, repeating: 0.1)
         made.setEventHandler {

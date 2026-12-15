@@ -67,12 +67,43 @@ def device():
     return max([d for d in current if 'Pro' in d[1] and 'Max' not in d[1]] or current)
 
 
-def measurements(log, pid):
-    # Never attribute pauses of another launch (including a previous run) to this case.
-    lines = [line for line in log.splitlines() if f'Invizent[{pid}:' in line]
-    if not any('Linea: app active' in line for line in lines):
+def captured_simulator(*args, timeout=120):
+    # Keep simctl's own stdout and stderr separate from the launched app's redirected file descriptors.
+    try:
+        result = subprocess.run(['xcrun', 'simctl', *args], text=True, capture_output=True,
+                                timeout=timeout, check=True)
+        return {'stdout': result.stdout, 'stderr': result.stderr, 'returncode': result.returncode, 'error': None}
+    except (subprocess.SubprocessError, OSError, UnicodeError) as error:
+        def text(value):
+            return value.decode('utf-8', errors='replace') if isinstance(value, bytes) else value or ''
+        return {'stdout': text(getattr(error, 'stdout', None)), 'stderr': text(getattr(error, 'stderr', None)),
+                'returncode': getattr(error, 'returncode', None),
+                'error': {'type': type(error).__name__, 'message': str(error)}}
+
+
+def launch_events(log, pid, source):
+    if source not in ('console', 'unified'):
+        raise ValueError(f'Unknown log source: {source}')
+    events = []
+    for line in log.splitlines():
+        header, marker, event = line.partition('Linea: ')
+        if not marker:
+            continue
+        if source == 'unified':
+            # The query is PID-scoped; also reject foreign processes in returned text.
+            process = re.search(r'\bInvizent\[(\d+):[^\]]*\]', header)
+            if not process or int(process[1]) != pid:
+                continue
+        # Console files belong to this launch. Do not invent PID prefixes for unprefixed NSLog output.
+        events.append(event)
+    return events
+
+
+def measurements(log, pid, source='unified'):
+    events = launch_events(log, pid, source)
+    if not any(event.startswith('app active') for event in events):
         raise RuntimeError(f'Missing simulator watchdog for PID {pid}')
-    return [int(match[1]) for line in lines if (match := re.search(r'main thread stalled (\d+) ms', line))]
+    return [int(match[1]) for event in events if (match := re.search(r'main thread stalled (\d+) ms', event))]
 
 
 def resident_kib(pid):
@@ -85,6 +116,8 @@ def resident_kib(pid):
 
 
 def walk(app, out):
+    out = out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
     version, phone, udid = device()
     print(phone, version, flush=True)
     simulator('bootstatus', udid, '-b', timeout=600)
@@ -95,35 +128,103 @@ def walk(app, out):
     simulator('install', udid, str(app.resolve()), timeout=300)
     for service in ('camera', 'microphone', 'photos'):
         simulator('privacy', udid, 'grant', service, BUNDLE)
+    help_result = captured_simulator('help', 'launch', timeout=30)
+    (out / 'simctl-launch-help.json').write_text(json.dumps(help_result, indent=2), encoding='utf-8')
+    help_text = help_result['stdout'] + '\n' + help_result['stderr']
+    console_supported = help_result['error'] is None and all(flag in help_text for flag in ('--stdout', '--stderr'))
     report = {}
     missing = []
     for name, flags in {**CASES, **CONTROLS}.items():
-        launch = simulator('launch', '--terminate-running-process', udid, BUNDLE, *flags.split())
-        pid = int(launch.rsplit(':', 1)[1])
-        time.sleep(8)
-        rss = resident_kib(pid)
-        simulator('io', udid, 'screenshot', str(out / (name + '.png')))
-        simulator('terminate', udid, BUNDLE)
-        log = simulator('spawn', udid, 'log', 'show', '--last', '10m', '--style', 'compact',
-                        '--predicate', 'eventMessage CONTAINS "Linea: "')
-        pauses = measurements(log, pid)
-        events = [line.partition('Linea: ')[2] for line in log.splitlines() if f'Invizent[{pid}:' in line]
+        stdout_file, stderr_file = out / (name + '.stdout.log'), out / (name + '.stderr.log')
+        meta_file = out / (name + '.metadata.json')
+        meta = {'case': name, 'pid': None, 'host_rss_kib': None, 'launch_flags': flags,
+                'phone': phone, 'runtime': list(version), 'simulator_udid': udid, 'bundle': BUNDLE,
+                'observation_seconds': 8, 'console_capture_supported': console_supported,
+                'source': None, 'errors': [], 'screenshot': name + '.png',
+                'expected_marker': EXPECT.get(name), 'launch_help': 'simctl-launch-help.json'}
+        launch_args = ['launch', '--terminate-running-process']
+        if console_supported:
+            # Truncate before launch so a reused results directory cannot contribute stale markers.
+            stdout_file.write_text('', encoding='utf-8')
+            stderr_file.write_text('', encoding='utf-8')
+            launch_args += ['--stdout=' + str(stdout_file), '--stderr=' + str(stderr_file)]
+            meta['console_files'] = [stdout_file.name, stderr_file.name]
+        meta['launch'] = captured_simulator(*launch_args, udid, BUNDLE, *flags.split())
+        pid = None
+        if meta['launch']['error']:
+            meta['errors'].append({'stage': 'launch', **meta['launch']['error']})
+        else:
+            match = re.search(r'^' + re.escape(BUNDLE) + r':\s*(\d+)\s*$', meta['launch']['stdout'], re.MULTILINE)
+            if match:
+                pid = int(match[1])
+                meta['pid'] = pid
+            else:
+                meta['errors'].append({'stage': 'launch', 'type': 'ValueError', 'message': 'No PID in simctl launch stdout'})
+        meta_file.write_text(json.dumps(meta, indent=2), encoding='utf-8')
+        log, source = '', None
+        if pid is not None:
+            time.sleep(8)
+            meta['host_rss_kib'] = resident_kib(pid)
+            for stage, args in [('screenshot', ('io', udid, 'screenshot', str(out / (name + '.png')))),
+                                ('terminate', ('terminate', udid, BUNDLE))]:
+                meta[stage + '_result'] = captured_simulator(*args)
+                if meta[stage + '_result']['error']:
+                    meta['errors'].append({'stage': stage, **meta[stage + '_result']['error']})
+            if console_supported:
+                source = 'console'
+                try:
+                    log = stdout_file.read_text(encoding='utf-8') + '\n' + stderr_file.read_text(encoding='utf-8')
+                except (OSError, UnicodeError) as error:
+                    meta['errors'].append({'stage': 'console-read', 'type': type(error).__name__, 'message': str(error)})
+            if source is None or not any(event.startswith('app active') for event in launch_events(log, pid, source)):
+                source = 'unified'
+                predicate = f'processID == {pid} AND eventMessage CONTAINS "Linea: "'
+                fallback = captured_simulator('spawn', udid, 'log', 'show', '--last', '10m', '--style', 'compact',
+                                              '--predicate', predicate)
+                meta['fallback'] = {'predicate': predicate, **fallback}
+                for stream in ('stdout', 'stderr'):
+                    (out / (name + '.unified.' + stream + '.log')).write_text(fallback[stream], encoding='utf-8')
+                if fallback['error']:
+                    meta['errors'].append({'stage': 'unified-read', **fallback['error']})
+                log = fallback['stdout']
+            meta['source'] = source
+        # Raw console/fallback files and all capture errors survive even when the following gates fail.
+        meta_file.write_text(json.dumps(meta, indent=2), encoding='utf-8')
+        events = launch_events(log, pid, source) if source is not None else []
         checks = [e for e in events if e.startswith(('player backdrop', 'voice menu', 'reaction buttons', 'video ', 'saved search ready', 'reply preview parity', 'music progress isolation', 'frame callbacks', 'pulse controls', 'pulse note layout'))]
+        reasons = [error['stage'] + ': ' + error['type'] + ': ' + error['message'] for error in meta['errors']]
+        pauses = None
+        if source is not None:
+            try:
+                pauses = measurements(log, pid, source)
+            except RuntimeError as error:
+                reasons.append(str(error))
+        else:
+            reasons.append('No launch-scoped log available')
         if any(e.startswith('video failed') for e in checks):
-            missing.append(name + ' (playback failure)')
+            reasons.append('playback failure')
         elif name in EXPECT and not any(e.startswith(EXPECT[name]) for e in checks):
-            missing.append(name)
+            reasons.append('Missing expected marker: ' + EXPECT[name])
         if name == 'music-progress-isolation' and not any(e.startswith('frame callbacks ') for e in checks):
-            missing.append(name + ' (frame callback probe)')
+            reasons.append('Missing frame callback probe')
+        passed = not reasons
+        if not passed:
+            missing.append(name)
+        meta['passed'], meta['gate_errors'] = passed, reasons
+        meta_file.write_text(json.dumps(meta, indent=2), encoding='utf-8')
+        report[name] = {'pid': pid, 'stalls_ms': pauses if passed else None, 'checks': checks, 'control': name in CONTROLS,
+                        'stall_details': [e for e in events if e.startswith('main thread stalled')],
+                        'host_rss_kib': meta['host_rss_kib'], 'passed': passed, 'source': source,
+                        'errors': reasons, 'metadata': meta_file.name}
+        print(name, 'source:', source, 'passed:', passed, 'host RSS KiB:', meta['host_rss_kib'], flush=True)
         if checks:
             print(name, checks, flush=True)
-        print(name, 'host RSS KiB:', rss, flush=True)
-        report[name] = {'pid': pid, 'stalls_ms': pauses, 'checks': checks, 'control': name in CONTROLS,
-                        'stall_details': [e for e in events if e.startswith('main thread stalled')],
-                        'host_rss_kib': rss}
-        print(name, 'stalls > 250 ms:', pauses, flush=True)
-        (out / 'timings.json').write_text(json.dumps(report, indent=2))
-    print('Pauses across the selected screens:', sum(len(report[name]['stalls_ms']) for name in CASES))
+        print(name, 'stalls > 250 ms:', report[name]['stalls_ms'], 'errors:', reasons, flush=True)
+        (out / 'timings.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+    if all(report[name]['stalls_ms'] is not None for name in CASES):
+        print('Pauses across the selected screens:', sum(len(report[name]['stalls_ms']) for name in CASES))
+    else:
+        print('Pauses across the selected screens: unavailable because some checks failed')
     if missing:
         raise RuntimeError(f'Screen readiness not confirmed at the 8 second capture: {missing}')
 
