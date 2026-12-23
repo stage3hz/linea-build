@@ -139,7 +139,7 @@ private func converted(_ which: Int, _ source: CGImage, _ factor: Int) throws ->
     return try PhotoBitmap.image(up)
 }
 
-private func bitmapTest(_ w: Int, _ h: Int, _ factor: Int) throws {
+private func bitmapTest(_ w: Int, _ h: Int, _ factor: Int) throws -> CGImage {
     let source = try PhotoBitmap.image(image(w,h,0))
     let sourcePixels = try PhotoBitmap.pixels(source)
     guard let native = SpektrPhotos.upscale(sourcePixels,scale:factor) else {
@@ -169,10 +169,75 @@ private func bitmapTest(_ w: Int, _ h: Int, _ factor: Int) throws {
         let med = Double(t[5] + t[6])/2_000_000
         print("SPEKTR_BITMAP \(w)x\(h) x\(factor) mode=0 \(label) median_ms=\(med) ns=\(samples[index].map(String.init).joined(separator:","))")
     }
+    return source
 }
-try bitmapTest(640,480,2)
-try bitmapTest(320,240,4)
+import Darwin
+
+// Same input and strict native path as the three-way benchmark. Observe each
+// stage within a single call. Do not subtract medians of separate experiments.
+private struct Stamp {
+    let wall = DispatchTime.now().uptimeNanoseconds
+    let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+}
+
+@inline(never)
+private func profileOne(_ source: CGImage, _ factor: Int, _ native: Bool,
+                        _ expected: PixelImage) throws -> [UInt64] {
+    let a = Stamp()
+    let pixels = try PhotoBitmap.pixels(source)
+    let b = Stamp()
+    let output: PixelImage
+    if native {
+        output = try PhotoPixels.upscale(pixels, scale:factor)
+    } else {
+        output = try SwiftControl.upscale(pixels, scale:factor)
+    }
+    let c = Stamp()
+    let result = try PhotoBitmap.image(output)
+    let d = Stamp()
+    equal(expected, try PhotoBitmap.pixels(result))
+    precondition(d.cpu > a.cpu, "thread clock did not advance")
+    return [b.wall-a.wall,c.wall-b.wall,d.wall-c.wall,
+            b.cpu-a.cpu,c.cpu-b.cpu,d.cpu-c.cpu]
+}
+
+private func stageStudy(_ doubleInput: CGImage, _ quadInput: CGImage) throws {
+    let sources = [doubleInput,quadInput]
+    let references = try [PhotoBitmap.pixels(converted(0,doubleInput,2)),
+                          PhotoBitmap.pixels(converted(0,quadInput,4))]
+    // Each group of four rounds balances both the order of the input sizes
+    // and the order of implementations. An A/A pair uses Swift on both sides.
+    var logs = [String]()
+    for r in -4..<24 {
+        for idx in (r % 2 == 0 ? [0,1] : [1,0]) {
+            let factor = idx == 0 ? 2 : 4
+            let reversedOrder = (r + 4) % 4 >= 2
+            let labels = reversedOrder ? ["spektr","swift"] : ["swift","spektr"]
+            for name in labels {
+                let t = try autoreleasepool {
+                    try profileOne(sources[idx],factor,name == "spektr",references[idx])
+                }
+                if r >= 0 {
+                    logs.append("STAGES \(factor) \(r) \(name) " + t.map(String.init).joined(separator:" "))
+                }
+            }
+        }
+        if r >= 0 && r % 2 == 0 {
+            for name in ["first","second"] {
+                let t = try autoreleasepool { try profileOne(doubleInput,2,false,references[0]) }
+                logs.append("CONTROL 2 \(r) \(name) " + t.map(String.init).joined(separator:" "))
+            }
+        }
+    }
+    print("SPEKTR_TIMERS scale round label wallIn wallResize wallOut cpuIn cpuResize cpuOut (ns)")
+    for row in logs { print(row) }
+    print("SPEKTR_STAGES_OK comparisons=48 controls=12 measured=120")
+}
+
+private let source2 = try bitmapTest(640,480,2)
+private let source4 = try bitmapTest(320,240,4)
 print("SPEKTR_BITMAP_OK workloads=2 timed_runs=72")
+try stageStudy(source2,source4)
 #endif
 
 print("SPEKTR_OK cases=\(checks) pixels=\(checkedPixels) workloads=3 timed_runs=108")

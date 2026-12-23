@@ -52,6 +52,29 @@ compile() {
         "$build/libSpektrPhotosKit-$sdk.a" -lc++ -o "$build/$sdk"
     file "$build/$sdk"
     xcrun vtool -show-build "$build/$sdk"
+    # Static instruction mix only. Counts are not execution frequencies or cycles.
+    xcrun otool -tvV "$build/$sdk" > "$build/$sdk.s"
+    python3 - "$sdk" "$build/$sdk.s" <<'PYASM'
+import collections, re, sys
+symbols = collections.defaultdict(list)
+name = ''
+with open(sys.argv[2]) as stream:
+    for line in stream:
+        if line.startswith('_') and line.strip().endswith(':'):
+            name = line.strip()[:-1]
+        m = re.match(r'^[0-9a-f]{12,16}\s+(?:[0-9a-f]{8}\s+)?([a-z][.a-z0-9]*)\b', line)
+        if m and name:
+            symbols[name].append(m[1])
+for label in ['spektr','swift']:
+    candidates = []
+    for key,ops in symbols.items():
+        native = 'spektr_upscale' in key or 'sk_v' in key
+        swift = 'SwiftControl' in key and 'upscale' in key
+        if (native if label == 'spektr' else swift):
+            candidates.append((len(ops),key,ops))
+    for n,key,ops in sorted(candidates,reverse=True)[:3]:
+        print('SPEKTR_ASM',sys.argv[1],label,key[:110],n,','.join(f'{k}={v}' for k,v in sorted(collections.Counter(ops).items())))
+PYASM
 }
 
 # A successful device link does not imply execution on a physical phone.
