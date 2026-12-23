@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   apple:
+    if: "!contains(github.event.head_commit.message, '[app-only]')"
     runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
@@ -30,6 +31,7 @@ jobs:
         run: bash native/ios/SpektrTests/run.sh
       - run: bash tools/spektr/xcode.sh run
   android:
+    if: "!contains(github.event.head_commit.message, '[app-only]')"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -105,6 +107,7 @@ jobs:
           adb shell input keyevent 82
           bash native/android/spektr-check/device.sh
   swift-linux:
+    if: "!contains(github.event.head_commit.message, '[app-only]')"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -116,3 +119,38 @@ jobs:
             native/ios/SpektrTests
             native/shared/spektr
       - run: bash native/ios/SpektrTests/linux.sh
+  compile-ios-app:
+    if: contains(github.event.head_commit.message, '[ios-app]')
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            native/ios
+            native/core
+            native/shared
+            native/android/app/src/main/kotlin/com/linea/messenger/design
+            native/android/app/src/main/kotlin/com/linea/messenger/effects
+            tools/spektr
+      - run: python3 tools/spektr/guard.py
+      - name: Prepare simulator build
+        run: |
+          xcodebuild -version
+          command -v protoc || brew install protobuf
+          command -v xcodegen || brew install xcodegen
+          if [[ "$(uname -m)" == arm64 ]]; then target=aarch64-apple-ios-sim; else target=x86_64-apple-ios; fi
+          bash native/ios/build-core.sh "$target"
+      - name: Compile the complete iOS app for Simulator without signing
+        working-directory: native/ios
+        run: |
+          xcodegen generate
+          log="$RUNNER_TEMP/compile.log"
+          xcodebuild -project Invizent.xcodeproj -scheme Invizent -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO 'INVIZENT_SPEKTR=SPEKTR_PHOTOS SPEKTR_ROUTE SPEKTR_QUALITY SPEKTR_VOICE SPEKTR_DOCUMENT' build > "$log" 2>&1 || { grep -E 'error:|ld: ' "$log" | head -40; tail -10 "$log"; exit 1; }
+          test -f build/dd/Build/Products/Release-iphonesimulator/Invizent.app/Invizent
+          tail -4 "$log"
