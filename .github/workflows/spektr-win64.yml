@@ -1,4 +1,4 @@
-name: Spektr 0.4 CPU test on Windows x64
+name: Spektr 0.5 vs 0.4 CPU test on Windows x64
 on:
   push:
     branches:
@@ -19,7 +19,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $sha = (Get-FileHash .\SpektrBench.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($sha -ne '502983eb7b91cc5a236c064cff174ac8f68956473f8732e37c158e8281bfda5d') { throw 'Unexpected test build' }
+          if ($sha -ne '1184260c28bd83bf11b3fcf8bfc189ee482e603eb8605142a511dc447853345f') { throw 'Unexpected test build' }
           if ($env:RUNNER_ARCH -ne 'X64' -or -not [Environment]::Is64BitProcess) { throw 'Requires Windows x64' }
           New-Item -ItemType Directory -Path results | Out-Null
           $os = Get-CimInstance Win32_OperatingSystem
@@ -45,8 +45,8 @@ jobs:
           foreach ($trial in @('smoke','trial-1','trial-2','trial-3')) {
             $csv = "results\$trial.csv"
             $params = @('--csv', $csv)
-            $count = 1080
-            if ($trial -eq 'smoke') { $params += '--smoke'; $count = 180 }
+            $count = 1920
+            if ($trial -eq 'smoke') { $params += '--smoke'; $count = 960 }
             & .\SpektrBench.exe @params | Tee-Object -FilePath "results\$trial.txt"
             if ($LASTEXITCODE -ne 0) { throw "Process failed in $trial ($LASTEXITCODE)" }
             $rows = @(Import-Csv $csv)
@@ -54,9 +54,9 @@ jobs:
             $bad = @($rows | Where-Object { $_.verified -ne '1' -or $_.clock -ne 'QPC' })
             if ($bad.Count -ne 0) { throw 'Invalid result or timer' }
             $groups = @($rows | Group-Object -Property profile,task,method)
-            if ($groups.Count -ne 30) { throw 'Unexpected number of tests' }
+            if ($groups.Count -ne 40) { throw 'Unexpected number of tests' }
             foreach ($group in $groups) {
-              if ($group.Count -ne ($count / 30)) { throw 'Unexpected round count' }
+              if ($group.Count -ne ($count / 40)) { throw 'Unexpected round count' }
             }
             Write-Host "Verified $trial $($rows.Count) $((Get-FileHash $csv -Algorithm SHA256).Hash)"
           }
@@ -64,7 +64,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: spektr-040-win64
+          name: spektr-050-win64
           path: results/
           retention-days: 1
           if-no-files-found: error
