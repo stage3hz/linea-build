@@ -1,5 +1,0 @@
-{
-  "platforms": ["apple", "android"],
-  "apple": { "modules": ["NearbyModule"] },
-  "android": { "modules": ["expo.modules.lineanearby.NearbyModule"] }
-}

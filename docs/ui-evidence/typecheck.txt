@@ -1,4 +1,0 @@
-Command: node node_modules/typescript/bin/tsc --noEmit
-Working directory: mobile
-Exit code: 0
-Output: empty (successful typecheck)

@@ -1,3 +1,0 @@
-DUPLICATE score=1.00
-  mobile/src/photo/jpeg.ts:56-60
-  mobile/src/photo/png.ts:107-110

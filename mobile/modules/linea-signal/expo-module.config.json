@@ -1,5 +1,0 @@
-{
-  "platforms": ["apple", "android"],
-  "apple": { "modules": ["LineSignalModule"] },
-  "android": { "modules": ["expo.modules.lineasignal.LineSignalModule"] }
-}
