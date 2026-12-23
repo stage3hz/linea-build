@@ -18,5 +18,13 @@ jobs:
           sparse-checkout: |
             native/ios/Sources/Attachments
             tools/spektr
-      - name: Link for iPhone, compare Swift and spektr on macOS and iOS Simulator
-        run: bash tools/spektr/xcode.sh
+      - name: Link the photo module for iPhone arm64
+        run: bash tools/spektr/xcode.sh device
+      - name: Link iOS Simulator executable
+        run: bash tools/spektr/xcode.sh simulator
+      - name: Package static XCFramework for all three targets
+        run: bash tools/spektr/xcode.sh package
+      - name: Compare original Swift, optimized Swift and spektr on macOS
+        run: bash tools/spektr/xcode.sh mac
+      - name: Compare in iOS Simulator
+        run: bash tools/spektr/xcode.sh run

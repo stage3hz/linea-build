@@ -14,7 +14,7 @@ trap 'rm -rf "$build"' EXIT
 swiftc --version
 clang++ --version
 clang++ -O3 -std=c++17 -fwrapv -fexceptions -ffp-contract=off -c "$src/SpektrUpscale.cpp" -o "$build/photos.o"
-swiftc -O -swift-version 5 -D SPEKTR_PHOTOS -import-objc-header "$src/SpektrUpscale.h" \
+swiftc -O -swift-version 5 -D SPEKTR_PHOTOS -D SPEKTR_REQUIRE_NATIVE -import-objc-header "$src/SpektrUpscale.h" \
     "$build/PhotoPixels.swift" "$src/SpektrPhotos.swift" \
     "$testsrc/SwiftControl.swift" "$testsrc/main.swift" \
     "$build/photos.o" -lstdc++ -o "$build/photos"

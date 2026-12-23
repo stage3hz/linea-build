@@ -192,8 +192,22 @@ enum PhotoPixels {
     return 0
   }
   static func upscale(_ image: PixelImage, scale:Int=2) throws -> PixelImage {
+    // Check before multiplying, allocating or falling back to the original code.
+    guard scale == 2 || scale == 4, image.width > 0, image.height > 0 else {
+      throw PhotoFailure("INVALID_OPTIONS")
+    }
+    guard image.width <= 8_000_000 / (scale * scale) / image.height else {
+      throw PhotoFailure("OUTPUT_TOO_LARGE")
+    }
+    guard image.pixels.count == image.width * image.height else {
+      throw PhotoFailure("INVALID_OPTIONS")
+    }
     #if SPEKTR_PHOTOS
     if let fast = SpektrPhotos.upscale(image, scale: scale) { return fast }
+    #if SPEKTR_REQUIRE_NATIVE
+    // Timing harness only. A fallback would invalidate the comparison.
+    if scale > 1 { throw PhotoFailure("NATIVE_TEST_FAILED") }
+    #endif
     #endif
     return try upscaleSwift(image, scale: scale)
   }

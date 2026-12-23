@@ -65,6 +65,20 @@ private func exercise() throws {
         _ = try PhotoPixels.upscale(one, scale:3)
         fatalError("wrong scale accepted")
     } catch let err as PhotoFailure { precondition(err.reason == "INVALID_OPTIONS") }
+    let bad: [(PixelImage,String)] = [
+        (PixelImage(width:2,height:1,pixels:[]), "INVALID_OPTIONS"),
+        (PixelImage(width:Int.max,height:2,pixels:[]), "OUTPUT_TOO_LARGE"),
+        (PixelImage(width:0,height:1,pixels:[]), "INVALID_OPTIONS"),
+        (PixelImage(width:1,height:-1,pixels:[]), "INVALID_OPTIONS"),
+        (PixelImage(width:2001,height:1000,pixels:[]), "OUTPUT_TOO_LARGE")
+    ]
+    for (input, message) in bad {
+        do {
+            _ = try PhotoPixels.upscale(input,scale:2)
+            fatalError("malformed input accepted")
+        } catch let err as PhotoFailure { precondition(err.reason == message) }
+    }
+    print("SPEKTR_INVALID inputs=5 rejected=5")
     let code = spektr_upscale(nil,1,nil,1,1,1,2,nil)
     precondition(code == -1)
 }
