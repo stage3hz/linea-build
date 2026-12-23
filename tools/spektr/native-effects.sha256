@@ -1,0 +1,5 @@
+ae84a6180feab34431e39d13be020b92849027b6933c0a4da51fdb8a6b5d40a5  native/android/app/src/main/kotlin/com/linea/messenger/design/Glass.kt
+29305563733cc45d9cee2784b1211cb7323c0100e9c0080c867b3c3d33b9772a  native/android/app/src/main/kotlin/com/linea/messenger/design/GlassKit.kt
+0b315de32dfc615b2d61b02e13ffd754b87d66d9287952abeaced55d7e6e3bd2  native/android/app/src/main/kotlin/com/linea/messenger/effects/MotionBlur.kt
+9c213985c47f276ff58236a1da5d485fd9d1a7267d4a74c66202fe162621bdb6  native/ios/Sources/Design/GlassKit.swift
+7a44b01f9ecfe88969443d9fe080c5debf792d1a8ba6a09f09e1961b4b758ceb  native/ios/Sources/Effects/MotionBlur.swift

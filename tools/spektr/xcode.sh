@@ -25,7 +25,7 @@ xcodebuild -version
 xcrun swiftc --version
 arch=$(uname -m)
 mkdir -p "$build/Headers"
-cp "$src/SpektrUpscale.h" "$build/Headers/"
+cp native/shared/spektr/Invizent.h "$build/Headers/SpektrUpscale.h"
 printf '%s\n' 'module SpektrPhotosKit { header "SpektrUpscale.h" link "c++" export * }' > "$build/Headers/module.modulemap"
 # Isolate the exact arithmetic, guards and two conversion methods. Vision,
 # foreground extraction, stroke editing and inpainting are outside this test.
@@ -44,16 +44,12 @@ compile() {
         -O3 -std=c++17 -fwrapv -fexceptions -ffp-contract=off \
         -c "$src/SpektrUpscale.cpp" -o "$build/$sdk.o"
     xcrun libtool -static -o "$build/libSpektrPhotosKit-$sdk.a" "$build/$sdk.o"
-    # Keep diagnostic kernels outside the app target and photo XCFramework.
-    xcrun --sdk "$sdk" clang++ -isysroot "$sysroot" -target "$triple" \
-        -O3 -std=c++17 -fwrapv -fexceptions -ffp-contract=off \
-        -c "$testsrc/Candidates.cpp" -o "$build/extra-$sdk.o"
-    cat "$src/SpektrUpscale.h" "$testsrc/Candidates.h" > "$build/Study.h"
+    cp native/shared/spektr/Invizent.h "$build/Study.h"
     xcrun --sdk "$sdk" swiftc -sdk "$sysroot" -target "$triple" \
         -O -swift-version 5 -D SPEKTR_PHOTOS -D SPEKTR_REQUIRE_NATIVE \
         -import-objc-header "$build/Study.h" \
         "$build/PhotoPixels.swift" "$src/SpektrPhotos.swift" \
-        "$testsrc/WaveStudy.swift" "$testsrc/Luma.swift" "$build/extra-$sdk.o" \
+        "$testsrc/WaveStudy.swift" "$testsrc/Luma.swift" \
         "$testsrc/SwiftControl.swift" "$testsrc/main.swift" \
         "$build/libSpektrPhotosKit-$sdk.a" -lc++ -o "$build/$sdk"
     file "$build/$sdk"
@@ -158,3 +154,6 @@ xcrun simctl spawn "$udid" "$build/iphonesimulator" | tee "$build/simulator.log"
 grep -Eq '^SPEKTR_OK([[:space:]]|$)' "$build/simulator.log"
 grep -Eq '^SPEKTR_BITMAP_OK([[:space:]]|$)' "$build/simulator.log"
 echo "SPEKTR_SIMULATOR_PASS"
+if [[ -f native/ios/SpektrTests/run.sh ]]; then
+    bash native/ios/SpektrTests/run.sh "$udid"
+fi
