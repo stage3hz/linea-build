@@ -97,14 +97,27 @@ jobs:
           test -c /dev/kvm
           sudo chown "$(id -un)" /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "cmake;3.22.1" "system-images;android-35;google_apis;x86_64" >/dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n Spektr_Test -k "system-images;android-35;google_apis;x86_64" <<< no
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n Spektr_Test -k "system-images;android-35;google_apis;x86_64" -p "$ANDROID_AVD_HOME/Spektr_Test.avd" <<< no
+          test -f "$ANDROID_AVD_HOME/Spektr_Test.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/Spektr_Test.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/Spektr_Test.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx Spektr_Test
       - name: Compile shared Rust core
         run: bash native/android/build-core.sh x86_64
       - name: Compare isolated app processes on Android 35
         run: |
-          "$ANDROID_HOME/emulator/emulator" -avd Spektr_Test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/boot.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd Spektr_Test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 2048 > "$RUNNER_TEMP/boot.log" 2>&1 &
+          pid=$!
           trap 'adb emu kill || true' EXIT
-          timeout 300 bash -c 'adb wait-for-device && until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' || { tail -60 "$RUNNER_TEMP/boot.log"; exit 1; }
+          adb start-server
+          for n in {1..120}; do
+            kill -0 "$pid" || { tail -60 "$RUNNER_TEMP/boot.log"; exit 1; }
+            if timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep -q 1 || { tail -60 "$RUNNER_TEMP/boot.log"; exit 1; }
           adb shell input keyevent 82
           bash native/android/spektr-check/device.sh
   swift-linux:
