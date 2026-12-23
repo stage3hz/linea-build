@@ -119,7 +119,7 @@ jobs:
           done
           adb shell getprop sys.boot_completed | grep -q 1 || { tail -60 "$RUNNER_TEMP/boot.log"; exit 1; }
           adb shell input keyevent 82
-          bash native/android/spektr-check/device.sh
+          SPEKTR_SINGLE=1 bash native/android/spektr-check/device.sh
   swift-linux:
     if: "!contains(github.event.head_commit.message, '[app-only]')"
     runs-on: ubuntu-latest

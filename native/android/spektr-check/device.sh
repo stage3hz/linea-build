@@ -25,6 +25,21 @@ for group in kotlin spektr; do
   checkpkg "$tests" "$testpkg"
   adb install -r -t "$apk"
   adb install -r -t "$tests"
+  if [[ "${SPEKTR_SINGLE:-0}" == 1 ]]; then
+    for task in photo2 waveDraft document; do
+      for trial in 1 2 3 4 5; do
+        adb shell am force-stop "$pkg"
+        result="$(adb shell am instrument -w -e task "$task" -e single true "$testpkg/com.linea.messenger.spektr.SpektrProbe")"
+        echo "$result"
+        grep -Fq "ANDROID_SINGLE task=$task " <<< "$result"
+        checksum="$(sed -n 's/.*checksum=\([-0-9]*\).*/\1/p' <<< "$result")"
+        [[ -n "$checksum" ]]
+        if [[ "$group" == kotlin && "$trial" == 1 ]]; then baseline[$task]="$checksum"; fi
+        [[ "${baseline[$task]}" == "$checksum" ]]
+        if [[ "$group" == spektr ]]; then grep -Fq "candidate=true " <<< "$result"; fi
+      done
+    done
+  fi
   for task in photo2 photo4 document wave waveDraft; do
     adb shell am force-stop "$pkg"
     result="$(adb shell am instrument -w -e task "$task" "$testpkg/com.linea.messenger.spektr.SpektrProbe")"
