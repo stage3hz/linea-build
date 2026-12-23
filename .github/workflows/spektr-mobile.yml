@@ -66,6 +66,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/spektr-ndk" --parallel 2
       - run: CXX=clang++ bash native/android/spektr-check/jni.sh
       - name: Kotlin and JNI comparison on JDK 21
+        if: always()
         run: bash native/android/spektr-check/host.sh
       - name: Check Kotlin integration in app
         if: always()

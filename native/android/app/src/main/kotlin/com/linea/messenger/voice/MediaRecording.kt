@@ -191,7 +191,7 @@ class MediaRecording(private val context: Context) {
         checked(raw)?.let { draft.add(it) }
         if (draft.isEmpty) return
         lastTrim = Pair(0.0, 1.0)
-        control.showPreview(draft.levels, draft.durationMs, video = false)
+        control.showPreview(draft.previewLevels, draft.durationMs, video = false)
       }
     }
   }

@@ -33,6 +33,7 @@ object PhotoPixels {
     val luma=ByteArray(image.pixels.size)
     // A colour scan still needs the white-backed RGB pixels. Only a monochrome scan can skip them.
     val fused=monochrome && BuildConfig.SPEKTR_LUMA && SpektrNative.luma(image.pixels,luma)
+    if(BuildConfig.SPEKTR_BENCH && BuildConfig.SPEKTR_LUMA && monochrome) check(fused) { "Unexpected Kotlin luma fallback" }
     val opaque=if(fused) image else whiteBackground(image)
     if(!fused) for(i in opaque.pixels.indices) {
       val p=opaque.pixels[i];luma[i]=((component(p,16)*77+component(p,8)*150+component(p,0)*29+128)/256).toByte()
@@ -190,6 +191,7 @@ object PhotoPixels {
     val output=IntArray(width*height)
     if(BuildConfig.SPEKTR_PHOTO && SpektrNative.upscale(image.pixels,output,image.width,image.height,scale))
       return PixelImage(width,height,output)
+    if(BuildConfig.SPEKTR_BENCH && BuildConfig.SPEKTR_PHOTO) error("Unexpected Kotlin photo fallback")
     for(y in 0 until height)for(x in 0 until width)output[y*width+x]=bicubicPixel(image,(x+.5)/scale-.5,(y+.5)/scale-.5)
     return PixelImage(width,height,output)
   }

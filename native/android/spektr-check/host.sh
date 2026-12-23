@@ -16,7 +16,7 @@ mkdir -p "$temp/bridge" "$temp/empty"
 sed -e '/^import android.graphics.Bitmap$/d' -e '/^object PhotoBitmap {/,$d' "$sourceK/attachments/PhotoPixels.kt" > "$temp/PhotoPixels.kt"
 cat > "$temp/BuildConfig.kt" <<'STUB'
 package com.linea.messenger
-object BuildConfig { var SPEKTR_PHOTO = false; var SPEKTR_LUMA = false }
+object BuildConfig { var SPEKTR_BENCH = false; var SPEKTR_PHOTO = false; var SPEKTR_LUMA = false }
 STUB
 python3 - "$temp" <<'PY'
 from pathlib import Path
@@ -31,6 +31,6 @@ kotlinc -jvm-target 17 -cp "$temp/bridge" "$temp/"*.kt "$sourceK/spektr/WaveSumm
 run() { "$jhome/bin/java" -Xms32m -Xmx384m -XX:+UseSerialGC -Djava.library.path="$1" -cp "$temp/test.jar:$temp/bridge" HostKt "${@:2}"; }
 run "$temp/empty" fallback
 run "$temp" check
-for op in photo2 photo4 document wave route; do
+for op in photo2 photo4 document wave waveDraft route; do
   for backend in kotlin spektr; do run "$temp" "$op" "$backend"; done
 done

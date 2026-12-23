@@ -2,6 +2,7 @@ import com.linea.messenger.BuildConfig
 import com.linea.messenger.attachments.PhotoPixels
 import com.linea.messenger.attachments.PixelImage
 import com.linea.messenger.spektr.SpektrNative
+import com.linea.messenger.spektr.WaveLevels
 import com.linea.messenger.spektr.WaveSummary
 import com.linea.core.servers.ServerListRules
 import java.lang.management.ManagementFactory
@@ -17,8 +18,32 @@ private fun flags(enabled: Boolean) {
     BuildConfig.SPEKTR_LUMA = enabled
 }
 
+private fun verifyDraft(fallback: Boolean) {
+    val random = Random(831)
+    for (n in listOf(0,1023,1024,20000,65536,65537)) {
+        val parts = listOf(MutableList(n/3) { random.nextDouble() }, MutableList(n-n/3) { random.nextDouble() })
+        val flat = parts.flatMap { it }
+        val packed = WaveLevels.draft(parts) { it }
+        check(packed == flat && (packed is WaveLevels) == (n in 1024..65536))
+        if (packed !is WaveLevels) continue
+        val separate = WaveLevels.snapshot(parts.first())
+        parts.first().clear()
+        check(packed == flat && separate == flat.take(n/3))
+        for (width in listOf(104,207)) {
+            val input = WaveLevels.snapshot(packed)
+            check(input === packed)
+            val before = WaveSummary.kotlinBars(flat,width)
+            val result = input.nativeBars(width)
+            check((result == null) == fallback)
+            val after = result ?: WaveSummary.kotlinBars(packed,width)
+            check(before.bars.contentEquals(after.bars) && before.loudest == after.loudest)
+        }
+    }
+}
+
 private fun verify(fallback: Boolean) {
     check(SpektrNative.available() != fallback)
+    verifyDraft(fallback)
     val random = Random(123)
     var total=0
     for (scale in listOf(2,4)) for ((w,h) in listOf(1 to 1, 2 to 5, 127 to 37, 129 to 250, 320 to 121, 512 to 5)) {
@@ -69,7 +94,7 @@ private fun verify(fallback: Boolean) {
 @Volatile private var sink: Any? = null
 private fun bench(task: String, enabled: Boolean) {
     flags(enabled)
-    val n = when(task) { "wave" -> 40; "route" -> 10_000; else -> 1 }
+    val n = when(task) { "wave", "waveDraft" -> 40; "route" -> 10_000; else -> 1 }
     val op: () -> Any?
     when(task) {
         "photo2", "photo4" -> {
@@ -87,6 +112,14 @@ private fun bench(task: String, enabled: Boolean) {
             op = if (enabled) { { checkNotNull(WaveSummary.nativeBars(levels.toDoubleArray(),104)).bars } }
                  else { { WaveSummary.kotlinBars(levels,104).bars } }
         }
+        "waveDraft" -> {
+            val r = Random(831)
+            val parts = List(2) { List(10000) { r.nextDouble() } }
+            op = if (enabled) { {
+                val levels = WaveLevels.draft(parts) { it }
+                checkNotNull(WaveLevels.snapshot(levels).nativeBars(104)).bars
+            } } else { { WaveSummary.kotlinBars(parts.flatMap { it },104).bars } }
+        }
         "route" -> {
             val rank: ((DoubleArray,Int) -> Int)? = if(enabled) SpektrNative::choose else null
             val ms = linkedMapOf("A" to 450L,"B" to 95L,"C" to null)
@@ -98,6 +131,7 @@ private fun bench(task: String, enabled: Boolean) {
     val bean = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
     check(bean.isThreadAllocatedMemorySupported)
     bean.isThreadAllocatedMemoryEnabled = true
+    BuildConfig.SPEKTR_BENCH = true
     val times = LongArray(13)
     val allocated = LongArray(times.size)
     val startMem = peak()

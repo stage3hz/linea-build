@@ -25,7 +25,7 @@ for group in kotlin spektr; do
   checkpkg "$tests" "$testpkg"
   adb install -r -t "$apk"
   adb install -r -t "$tests"
-  for task in photo2 photo4 document wave; do
+  for task in photo2 photo4 document wave waveDraft; do
     adb shell am force-stop "$pkg"
     result="$(adb shell am instrument -w -e task "$task" "$testpkg/com.linea.messenger.spektr.SpektrProbe")"
     echo "$result"

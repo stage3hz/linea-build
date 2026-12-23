@@ -4,7 +4,7 @@ using sk_i = __INT64_TYPE__;
 using sk_u = __UINT64_TYPE__;
 using sk_w = __UINT32_TYPE__;
 struct sk_fault { int line; };
-[[noreturn]] static inline void sk_fail(const char*,int line){ throw sk_fault{line}; }
+[[maybe_unused, noreturn]] static inline void sk_fail(const char*,int line){ throw sk_fault{line}; }
 template <class T> static inline T& sk_at(T* p, sk_u n, sk_u i, int line){
     if (i>=n) throw sk_fault{line};
     return p[i];
@@ -37,11 +37,11 @@ static inline bool sk_overlap(const T* a, sk_i an, const U* b, sk_i bn){
     auto x=reinterpret_cast<__UINTPTR_TYPE__>(a),y=reinterpret_cast<__UINTPTR_TYPE__>(b);
     return an && bn && x<y+sizeof(U)*sk_u(bn) && y<x+sizeof(T)*sk_u(an);
 }
-static inline unsigned char sk_narrow8(sk_u x,int line){
+[[maybe_unused]] static inline unsigned char sk_narrow8(sk_u x,int line){
     if(x>255ULL)throw sk_fault{line};
     return (unsigned char)x;
 }
-static inline unsigned int sk_narrow32(sk_u x,int line){
+[[maybe_unused]] static inline unsigned int sk_narrow32(sk_u x,int line){
     if(x>4294967295ULL)throw sk_fault{line};
     return (unsigned int)x;
 }
@@ -53,12 +53,12 @@ static inline T& sk_idx(T* p, sk_i n, sk_i i, int line){
 }
 static sk_u sk_v1(sk_i sk_v2, sk_i sk_v3)
 {
-    if ((sk_v2 <= sk_i(0LL)))
+    if (bool((sk_v2 <= sk_i(0LL))))
     {
         return sk_u(0ULL);
     }
     sk_i const sk_v4 = sk_div((sk_v2 + sk_div(sk_v3,sk_i(2LL),6,false)),sk_v3,6,false);
-    if ((sk_v4 >= sk_i(255LL)))
+    if (bool((sk_v4 >= sk_i(255LL))))
     {
         return sk_u(255ULL);
     }
@@ -67,11 +67,11 @@ static sk_u sk_v1(sk_i sk_v2, sk_i sk_v3)
 // kernel byte: model 24 / 24 bytes
 static sk_i sk_v5(sk_i sk_v6, sk_i sk_v7)
 {
-    if ((sk_v6 < sk_i(0LL)))
+    if (bool((sk_v6 < sk_i(0LL))))
     {
         return sk_i(0LL);
     }
-    if ((sk_v6 >= sk_v7))
+    if (bool((sk_v6 >= sk_v7)))
     {
         return (sk_v7 - sk_i(1LL));
     }
@@ -80,18 +80,18 @@ static sk_i sk_v5(sk_i sk_v6, sk_i sk_v7)
 // kernel clip: model 16 / 16 bytes
 static sk_i sk_v8(const unsigned int* sk_v9, sk_i sk_v9_n, unsigned int* sk_v10, sk_i sk_v10_n, sk_i sk_v11, sk_i sk_v12, sk_i sk_v13)
 {
-    if (((sk_v13 != sk_i(2LL)) && (sk_v13 != sk_i(4LL))))
+    if (bool(((sk_v13 != sk_i(2LL)) && (sk_v13 != sk_i(4LL)))))
     {
         return (-sk_i(1LL));
     }
-    if (((((sk_v11 <= sk_i(0LL)) || (sk_v12 <= sk_i(0LL))) || (sk_v11 > sk_i(8000000LL))) || (sk_v12 > sk_i(8000000LL))))
+    if (bool(((((sk_v11 <= sk_i(0LL)) || (sk_v12 <= sk_i(0LL))) || (sk_v11 > sk_i(8000000LL))) || (sk_v12 > sk_i(8000000LL)))))
     {
         return (-sk_i(1LL));
     }
     sk_i const sk_v14 = (sk_v11 * sk_v13);
     sk_i const sk_v15 = (sk_v12 * sk_v13);
     sk_i const sk_v16 = (sk_v14 * sk_v15);
-    if ((((sk_v16 > sk_i(8000000LL)) || (sk_v9_n != (sk_v11 * sk_v12))) || (sk_v10_n != sk_v16)))
+    if (bool((((sk_v16 > sk_i(8000000LL)) || (sk_v9_n != (sk_v11 * sk_v12))) || (sk_v10_n != sk_v16))))
     {
         return (-sk_i(1LL));
     }
@@ -100,7 +100,7 @@ static sk_i sk_v8(const unsigned int* sk_v9, sk_i sk_v9_n, unsigned int* sk_v10,
     sk_i sk_v19[4]{};
     sk_i sk_v20[4]{};
     sk_i sk_v21[4]{};
-    if ((sk_v13 == sk_i(2LL)))
+    if (bool((sk_v13 == sk_i(2LL))))
     {
         sk_at(sk_v17,4,sk_u(sk_i(0LL)),31) = (-sk_i(24LL));
         sk_at(sk_v18,4,sk_u(sk_i(0LL)),31) = sk_i(232LL);
@@ -146,10 +146,10 @@ static sk_i sk_v8(const unsigned int* sk_v9, sk_i sk_v9_n, unsigned int* sk_v10,
         sk_i const sk_v33 = (sk_v5((sk_v30 + sk_i(2LL)), sk_v12) * sk_v11);
         sk_i const sk_v34 = (sk_v5((sk_v30 + sk_i(3LL)), sk_v12) * sk_v11);
         sk_i sk_v35 = sk_i(0LL);
-        while ((sk_v35 < sk_v11))
+        while (bool((sk_v35 < sk_v11)))
         {
             sk_i sk_v36 = (sk_v11 - sk_v35);
-            if ((sk_v36 > sk_i(128LL)))
+            if (bool((sk_v36 > sk_i(128LL))))
             {
                 sk_v36 = sk_i(128LL);
             }
@@ -180,7 +180,7 @@ static sk_i sk_v8(const unsigned int* sk_v9, sk_i sk_v9_n, unsigned int* sk_v10,
                     sk_i const sk_v56 = sk_at(sk_v20,4,sk_u(sk_v50),79);
                     sk_i const sk_v60 = ([&](){ auto sk_v59 = ([&](){ auto sk_v58 = ([&](){ auto sk_v57 = (sk_v53 * sk_at(sk_v22,132,sk_u(sk_v52),80)); return (sk_v57 + (sk_v54 * sk_at(sk_v22,132,sk_u((sk_v52 + sk_i(1LL))),80))); }()); return (sk_v58 + (sk_v55 * sk_at(sk_v22,132,sk_u((sk_v52 + sk_i(2LL))),80))); }()); return (sk_v59 + (sk_v56 * sk_at(sk_v22,132,sk_u((sk_v52 + sk_i(3LL))),80))); }());
                     sk_u sk_v61 = sk_u(0ULL);
-                    if ((sk_v60 > sk_i(524288LL)))
+                    if (bool((sk_v60 > sk_i(524288LL))))
                     {
                         sk_i const sk_v65 = ([&](){ auto sk_v64 = ([&](){ auto sk_v63 = ([&](){ auto sk_v62 = (sk_v53 * sk_at(sk_v23,132,sk_u(sk_v52),83)); return (sk_v62 + (sk_v54 * sk_at(sk_v23,132,sk_u((sk_v52 + sk_i(1LL))),83))); }()); return (sk_v63 + (sk_v55 * sk_at(sk_v23,132,sk_u((sk_v52 + sk_i(2LL))),83))); }()); return (sk_v64 + (sk_v56 * sk_at(sk_v23,132,sk_u((sk_v52 + sk_i(3LL))),83))); }());
                         sk_i const sk_v69 = ([&](){ auto sk_v68 = ([&](){ auto sk_v67 = ([&](){ auto sk_v66 = (sk_v53 * sk_at(sk_v24,132,sk_u(sk_v52),84)); return (sk_v66 + (sk_v54 * sk_at(sk_v24,132,sk_u((sk_v52 + sk_i(1LL))),84))); }()); return (sk_v67 + (sk_v55 * sk_at(sk_v24,132,sk_u((sk_v52 + sk_i(2LL))),84))); }()); return (sk_v68 + (sk_v56 * sk_at(sk_v24,132,sk_u((sk_v52 + sk_i(3LL))),84))); }());
@@ -211,7 +211,7 @@ static double sk_v79(const double* sk_v80, sk_i sk_v80_n, double* sk_v81, sk_i s
 {
     sk_i const sk_v82 = sk_v80_n;
     sk_i const sk_v83 = sk_v81_n;
-    if ((sk_v83 <= sk_i(0LL)))
+    if (bool((sk_v83 <= sk_i(0LL))))
     {
         return (-double(1.0));
     }
@@ -224,13 +224,13 @@ static double sk_v79(const double* sk_v80, sk_i sk_v80_n, double* sk_v81, sk_i s
         for (sk_i sk_v90 = sk_v85, sk_v91 = sk_v88; sk_v90 < sk_v91; ++sk_v90)
         {
             double const sk_v92 = sk_idx(sk_v80,sk_v80_n,sk_v90,110);
-            if ((sk_v92 > sk_v89))
+            if (bool((sk_v92 > sk_v89)))
             {
                 sk_v89 = sk_v92;
             }
         }
         { auto& sk_v93 = sk_idx(sk_v81,sk_v81_n,sk_v86,113); sk_v93 = sk_v89; }
-        if ((sk_v89 > sk_v84))
+        if (bool((sk_v89 > sk_v84)))
         {
             sk_v84 = sk_v89;
         }
@@ -252,7 +252,7 @@ SK_EXPORT int spektr_wavebars(const double* sk_v80, sk_i sk_v80_n, double* sk_v8
 static sk_i sk_v94(const unsigned int* sk_v95, sk_i sk_v95_n, unsigned char* sk_v96, sk_i sk_v96_n)
 {
     sk_i const sk_v97 = sk_v95_n;
-    if ((sk_v97 != sk_v96_n))
+    if (bool((sk_v97 != sk_v96_n)))
     {
         return (-sk_i(1LL));
     }
@@ -281,7 +281,7 @@ SK_EXPORT int spektr_luma(const unsigned int* sk_v95, sk_i sk_v95_n, unsigned ch
 }
 static sk_i sk_v107(const double* sk_v108, sk_i sk_v108_n, sk_i sk_v109)
 {
-    if (((sk_v109 < (-sk_i(1LL))) || (sk_v109 >= sk_v108_n)))
+    if (bool(((sk_v109 < (-sk_i(1LL))) || (sk_v109 >= sk_v108_n))))
     {
         return (-sk_i(2LL));
     }
@@ -290,20 +290,20 @@ static sk_i sk_v107(const double* sk_v108, sk_i sk_v108_n, sk_i sk_v109)
     for (sk_i sk_v112 = sk_i(0LL), sk_v113 = sk_v108_n; sk_v112 < sk_v113; ++sk_v112)
     {
         double const sk_v114 = sk_idx(sk_v108,sk_v108_n,sk_v112,143);
-        if (((sk_v114 >= double(0.0)) && ((sk_v110 < sk_i(0LL)) || (sk_v114 < sk_v111))))
+        if (bool(((sk_v114 >= double(0.0)) && ((sk_v110 < sk_i(0LL)) || (sk_v114 < sk_v111)))))
         {
             sk_v110 = sk_v112;
             sk_v111 = sk_v114;
         }
     }
-    if ((sk_v110 < sk_i(0LL)))
+    if (bool((sk_v110 < sk_i(0LL))))
     {
         return sk_v109;
     }
-    if ((sk_v109 >= sk_i(0LL)))
+    if (bool((sk_v109 >= sk_i(0LL))))
     {
         double const sk_v115 = sk_idx(sk_v108,sk_v108_n,sk_v109,151);
-        if (((sk_v115 >= double(0.0)) && (!(((sk_v115 - sk_v111) >= double(40.0)) && (sk_v111 <= (sk_v115 * double(0.7)))))))
+        if (bool(((sk_v115 >= double(0.0)) && (!(((sk_v115 - sk_v111) >= double(40.0)) && (sk_v111 <= (sk_v115 * double(0.7))))))))
         {
             return sk_v109;
         }
@@ -321,11 +321,11 @@ SK_EXPORT int spektr_choose(const double* sk_v108, sk_i sk_v108_n, sk_i sk_v109,
 }
 static sk_i sk_v116(double sk_v117, double sk_v118)
 {
-    if ((((sk_v118 >= double(0.0)) && (sk_v118 < double(200.0))) || (sk_v117 > double(900.0))))
+    if (bool((((sk_v118 >= double(0.0)) && (sk_v118 < double(200.0))) || (sk_v117 > double(900.0)))))
     {
         return sk_i(0LL);
     }
-    if ((((sk_v118 >= double(0.0)) && (sk_v118 < double(2000.0))) || (sk_v117 > double(350.0))))
+    if (bool((((sk_v118 >= double(0.0)) && (sk_v118 < double(2000.0))) || (sk_v117 > double(350.0)))))
     {
         return sk_i(1LL);
     }
@@ -340,7 +340,7 @@ SK_EXPORT int spektr_network_tier(double sk_v117, double sk_v118, sk_i* result) 
 }
 static sk_i sk_v119(const unsigned int* sk_v120, sk_i sk_v120_n, const unsigned int* sk_v121, sk_i sk_v121_n, sk_i sk_v122, unsigned int* sk_v123, sk_i sk_v123_n)
 {
-    if ((((sk_v120_n != sk_v121_n) || (sk_v123_n != sk_i(1LL))) || (sk_v122 < sk_i(0LL))))
+    if (bool((((sk_v120_n != sk_v121_n) || (sk_v123_n != sk_i(1LL))) || (sk_v122 < sk_i(0LL)))))
     {
         return (-sk_i(1LL));
     }
@@ -349,11 +349,11 @@ static sk_i sk_v119(const unsigned int* sk_v120, sk_i sk_v120_n, const unsigned 
     {
         sk_i const sk_v127 = sk_i(sk_u(sk_idx(sk_v120,sk_v120_n,sk_v125,168)));
         sk_i const sk_v128 = sk_i(sk_u(sk_idx(sk_v121,sk_v121_n,sk_v125,169)));
-        if ((sk_v128 <= sk_v127))
+        if (bool((sk_v128 <= sk_v127)))
         {
             return (-sk_i(1LL));
         }
-        if ((sk_v124 < (sk_v128 - sk_v127)))
+        if (bool((sk_v124 < (sk_v128 - sk_v127))))
         {
             { auto& sk_v129 = sk_idx(sk_v123,sk_v123_n,sk_i(0LL),172); sk_v129 = sk_narrow32(sk_u((sk_v127 + sk_v124)),172); }
             return sk_v125;

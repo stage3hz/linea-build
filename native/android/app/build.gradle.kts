@@ -36,6 +36,7 @@ android {
         for (feature in supportedSpektr) {
             buildConfigField("boolean", "SPEKTR_${feature.uppercase()}", (feature in spektrModules).toString())
         }
+        buildConfigField("boolean", "SPEKTR_BENCH", spektrBench.toString())
         if (spektrBench) testInstrumentationRunner = "com.linea.messenger.spektr.SpektrProbe"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()

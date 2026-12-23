@@ -44,7 +44,7 @@ class SpektrProbe : Instrumentation() {
         if (native) check(SpektrNative.available())
         val random = Random(501)
         val work: () -> Any
-        val batch = if (task == "wave") 32 else 1
+        val batch = if (task.startsWith("wave")) 32 else 1
         val checksum: () -> Int
         when (task) {
             "photo2", "photo4", "document" -> {
@@ -60,6 +60,14 @@ class SpektrProbe : Instrumentation() {
                 val samples = List(20_000) { random.nextDouble() }
                 work = if (native) { { checkNotNull(WaveSummary.nativeBars(samples.toDoubleArray(),104)).bars } }
                        else { { WaveSummary.kotlinBars(samples,104).bars } }
+                checksum = { (sink as DoubleArray).contentHashCode() }
+            }
+            "waveDraft" -> {
+                val parts = List(2) { List(10000) { random.nextDouble() } }
+                work = if (native) { {
+                    val levels = WaveLevels.draft(parts) { it }
+                    checkNotNull(WaveLevels.snapshot(levels).nativeBars(104)).bars
+                } } else { { WaveSummary.kotlinBars(parts.flatMap { it },104).bars } }
                 checksum = { (sink as DoubleArray).contentHashCode() }
             }
             else -> error("Unknown operation")

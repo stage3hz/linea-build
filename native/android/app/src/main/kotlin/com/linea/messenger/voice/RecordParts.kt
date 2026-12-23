@@ -14,6 +14,7 @@ import android.view.View
 import android.view.animation.PathInterpolator
 import com.linea.messenger.design.Glass
 import com.linea.messenger.BuildConfig
+import com.linea.messenger.spektr.WaveLevels
 import com.linea.messenger.spektr.WaveSummary
 import com.linea.messenger.design.GlassSource
 import com.linea.messenger.design.IonIcon
@@ -612,9 +613,9 @@ class VoicePreviewPanel(context: Context) : View(context) {
     prepared = null
     val count = floor(max(0f, width - 42f * d) / (3f * d)).toInt()
     if (count !in 1..4096 || samples.size !in 1024..65536) return
-    val snapshot = samples.toDoubleArray()
+    val snapshot = WaveLevels.snapshot(samples)
     java.util.concurrent.ForkJoinPool.commonPool().execute {
-      val result = WaveSummary.nativeBars(snapshot, count) ?: return@execute
+      val result = snapshot.nativeBars(count) ?: return@execute
       post { if (summaryGeneration == generation) prepared = result }
     }
   }

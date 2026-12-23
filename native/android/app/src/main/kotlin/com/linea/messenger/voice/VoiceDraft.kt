@@ -9,7 +9,9 @@ import android.media.MediaMuxer
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import com.linea.messenger.BuildConfig
 import com.linea.messenger.attachments.FileCore
+import com.linea.messenger.spektr.WaveLevels
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -32,6 +34,8 @@ class VoiceDraft(private val context: Context) {
 
   val durationMs: Long get() = parts.fold(0L) { sum, part -> sum + part.durationMs }
   val levels: List<Double> get() = parts.flatMap { it.levels }
+  internal val previewLevels: List<Double> get() =
+    if (BuildConfig.SPEKTR_WAVE) WaveLevels.draft(parts) { it.levels } else levels
   val isEmpty: Boolean get() = parts.isEmpty()
   val isPlaying: Boolean get() = try { player?.isPlaying == true } catch (_: Exception) { false }
 
