@@ -108,4 +108,57 @@ print("SPEKTR_PARITY cases=\(checks) pixels=\(checkedPixels) mismatches=0")
 try benchmark(256,160,2,4)
 try benchmark(640,480,2,0)
 try benchmark(320,240,4,0)
+#if canImport(CoreGraphics)
+import CoreGraphics
+
+// PhotoEditor.swift:639–643 with a decoded CGImage and only the scale effect.
+// Include both bitmap conversions and the actual editor entry point.
+@inline(never)
+private func converted(_ which: Int, _ source: CGImage, _ factor: Int) throws -> CGImage {
+    let pixels = try PhotoBitmap.pixels(source)
+    let up: PixelImage
+    switch which {
+    case 0: up = try PhotoPixels.upscaleSwift(pixels,scale:factor)
+    case 1: up = try SwiftControl.upscale(pixels,scale:factor)
+    default: up = try PhotoPixels.upscale(pixels,scale:factor)
+    }
+    return try PhotoBitmap.image(up)
+}
+
+private func bitmapTest(_ w: Int, _ h: Int, _ factor: Int) throws {
+    let source = try PhotoBitmap.image(image(w,h,0))
+    let sourcePixels = try PhotoBitmap.pixels(source)
+    guard let native = SpektrPhotos.upscale(sourcePixels,scale:factor) else {
+        fatalError("bridge rejected bitmap")
+    }
+    equal(try PhotoPixels.upscaleSwift(sourcePixels,scale:factor),native)
+    let expected = try PhotoBitmap.pixels(converted(0,source,factor))
+    for variant in [1,2] {
+        equal(expected,try PhotoBitmap.pixels(converted(variant,source,factor)))
+    }
+    let orders = [[0,1,2],[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]
+    var samples = [[UInt64]](repeating: [],count:3)
+    for round in 0..<12 {
+        for index in orders[round % 6] {
+            try autoreleasepool {
+                let start = DispatchTime.now().uptimeNanoseconds
+                let result = try converted(index,source,factor)
+                let ns = DispatchTime.now().uptimeNanoseconds - start
+                equal(expected,try PhotoBitmap.pixels(result))
+                samples[index].append(ns)
+            }
+        }
+    }
+    for index in 0..<3 {
+        let label = ["swift_original","swift_optimized","spektr"][index]
+        let t = samples[index].sorted()
+        let med = Double(t[5] + t[6])/2_000_000
+        print("SPEKTR_BITMAP \(w)x\(h) x\(factor) mode=0 \(label) median_ms=\(med) ns=\(samples[index].map(String.init).joined(separator:","))")
+    }
+}
+try bitmapTest(640,480,2)
+try bitmapTest(320,240,4)
+print("SPEKTR_BITMAP_OK workloads=2 timed_runs=72")
+#endif
+
 print("SPEKTR_OK cases=\(checks) pixels=\(checkedPixels) workloads=3 timed_runs=108")
