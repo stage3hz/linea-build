@@ -19,6 +19,9 @@ trap cleanup EXIT
 xcodebuild -version
 xcrun swiftc --version
 arch=$(uname -m)
+mkdir "$build/Headers"
+cp "$src/SpektrUpscale.h" "$build/Headers/"
+printf '%s\n' 'module SpektrPhotosKit { header "SpektrUpscale.h" link "c++" export * }' > "$build/Headers/module.modulemap"
 compile() {
     local sdk=$1 triple=$2 sysroot
     sysroot=$(xcrun --sdk "$sdk" --show-sdk-path)
@@ -26,12 +29,13 @@ compile() {
     xcrun --sdk "$sdk" clang++ -isysroot "$sysroot" -target "$triple" \
         -O3 -std=c++17 -fwrapv -fexceptions -ffp-contract=off \
         -c "$src/SpektrUpscale.cpp" -o "$build/$sdk.o"
+    xcrun libtool -static -o "$build/libSpektrPhotosKit-$sdk.a" "$build/$sdk.o"
     xcrun --sdk "$sdk" swiftc -sdk "$sysroot" -target "$triple" \
         -O -swift-version 5 -D SPEKTR_PHOTOS \
         -import-objc-header "$src/SpektrUpscale.h" \
         "$src/PhotoPixels.swift" "$src/SpektrPhotos.swift" \
         "$testsrc/SwiftControl.swift" "$testsrc/main.swift" \
-        "$build/$sdk.o" -lc++ -o "$build/$sdk"
+        "$build/libSpektrPhotosKit-$sdk.a" -lc++ -o "$build/$sdk"
     file "$build/$sdk"
     xcrun vtool -show-build "$build/$sdk"
 }
@@ -39,6 +43,24 @@ compile() {
 # A successful device link does not imply execution on a physical phone.
 compile iphoneos arm64-apple-ios17.0
 compile iphonesimulator "$arch-apple-ios17.0-simulator"
+
+# Verify the other simulator slice and the Xcode packager, without uploading artifacts.
+other=arm64
+if [[ "$arch" = arm64 ]]; then other=x86_64; fi
+xcrun --sdk iphonesimulator clang++ -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+    -target "$other-apple-ios17.0-simulator" -std=c++17 -fwrapv -fexceptions -O3 -ffp-contract=off \
+    -c "$src/SpektrUpscale.cpp" -o "$build/other.o"
+xcrun libtool -static -o "$build/other.a" "$build/other.o"
+mkdir -p "$build/device" "$build/sim"
+cp "$build/libSpektrPhotosKit-iphoneos.a" "$build/device/libSpektrPhotosKit.a"
+xcrun lipo -create "$build/libSpektrPhotosKit-iphonesimulator.a" "$build/other.a" \
+    -output "$build/sim/libSpektrPhotosKit.a"
+xcodebuild -create-xcframework \
+    -library "$build/device/libSpektrPhotosKit.a" -headers "$build/Headers" \
+    -library "$build/sim/libSpektrPhotosKit.a" -headers "$build/Headers" \
+    -output "$build/SpektrPhotosKit.xcframework"
+plutil -p "$build/SpektrPhotosKit.xcframework/Info.plist"
+echo "SPEKTR_XCFRAMEWORK_PASS"
 
 # Keep the host measurement distinct from the simulator.
 compile macosx "$arch-apple-macosx15.0"
