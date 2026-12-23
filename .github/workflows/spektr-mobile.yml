@@ -190,6 +190,8 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" >/dev/null
+          command -v protoc || { sudo apt-get update -qq && sudo apt-get install -y -qq protobuf-compiler; }
+          bash build-core-host.sh
           ./gradlew --no-daemon :app:testDebugUnitTest -Pspektr=photo,luma,wave,route \
             --tests "com.linea.messenger.GlassKitTest" --tests "com.linea.messenger.GlassRimeTest" \
             --tests "com.linea.messenger.MotionBlurCurveTest" --tests "com.linea.messenger.MediaRulesTest" \
