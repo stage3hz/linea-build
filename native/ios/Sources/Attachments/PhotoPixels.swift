@@ -192,6 +192,12 @@ enum PhotoPixels {
     return 0
   }
   static func upscale(_ image: PixelImage, scale:Int=2) throws -> PixelImage {
+    #if SPEKTR_PHOTOS
+    if let fast = SpektrPhotos.upscale(image, scale: scale) { return fast }
+    #endif
+    return try upscaleSwift(image, scale: scale)
+  }
+  static func upscaleSwift(_ image: PixelImage, scale:Int=2) throws -> PixelImage {
     if scale != 2 && scale != 4 { throw PhotoFailure("INVALID_OPTIONS") }
     let width=image.width*scale; let height=image.height*scale
     if width*height > 8_000_000 { throw PhotoFailure("OUTPUT_TOO_LARGE") }

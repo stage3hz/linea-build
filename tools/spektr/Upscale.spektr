@@ -1,0 +1,95 @@
+// Bicubic 2x/4x resampling of straight ARGB pixels.
+// Catmull-Rom weights are exact multiples of 1/1024 for these two scales.
+// Never round between passes. Supply disjoint buffers via C ABI.
+kernel byte(value: i64, divisor: i64) -> u64 budget 24 {
+    if value <= 0 { return 0u; }
+    let level = (value + divisor / 2) / divisor;
+    if level >= 255 { return 255u; }
+    return u64(level);
+}
+kernel clip(i: i64, length: i64) -> i64 budget 16 {
+    if i < 0 { return 0; }
+    if i >= length { return length - 1; }
+    return i;
+}
+
+export kernel upscale(src: read32, dst: write32, w: i64, h: i64, scale: i64) -> i64 budget 5120 {
+    if scale != 2 && scale != 4 { return -1; }
+    if w <= 0 || h <= 0 || w > 8000000 || h > 8000000 { return -1; }
+    let width = w * scale;
+    let height = h * scale;
+    let size = width * height;
+    if size > 8000000 || len(src) != w*h || len(dst) != size { return -1; }
+
+    // Weights indexed by output phase, including the half-pixel origin.
+    array a: i64[4];
+    array b: i64[4];
+    array c: i64[4];
+    array d: i64[4];
+    array left: i64[4];
+    if scale == 2 {
+        a[0] = -24; b[0] = 232; c[0] = 888; d[0] = -72;
+        a[1] = -72; b[1] = 888; c[1] = 232; d[1] = -24;
+        left[1] = 1;
+    } else {
+        a[0] = -45; b[0] = 399; c[0] = 745; d[0] = -75;
+        a[1] = -7;  b[1] = 93;  c[1] = 987; d[1] = -49;
+        a[2] = -49; b[2] = 987; c[2] = 93;  d[2] = -7;
+        a[3] = -75; b[3] = 745; c[3] = 399; d[3] = -45;
+        left[2] = 1; left[3] = 1;
+    }
+
+    // 128 source columns and two replicated neighbours on each side.
+    array va: i64[132];
+    array vr: i64[132];
+    array vg: i64[132];
+    array vb: i64[132];
+    for y in 0..height {
+        let phase = y % scale;
+        let sy = y / scale + left[phase] - 2;
+        let r0 = clip(sy, h) * w;
+        let r1 = clip(sy + 1, h) * w;
+        let r2 = clip(sy + 2, h) * w;
+        let r3 = clip(sy + 3, h) * w;
+        var start = 0;
+        while start < w {
+            var n = w - start;
+            if n > 128 { n = 128; }
+            for i in 0..n+4 {
+                let x = clip(start + i - 2, w);
+                let p = src[r0+x];
+                let q = src[r1+x];
+                let r = src[r2+x];
+                let s = src[r3+x];
+                let u0 = a[phase] * i64(p >> 24u);
+                let u1 = b[phase] * i64(q >> 24u);
+                let u2 = c[phase] * i64(r >> 24u);
+                let u3 = d[phase] * i64(s >> 24u);
+                va[i] = u0 + u1 + u2 + u3;
+                vr[i] = u0*i64((p>>16u)&255u) + u1*i64((q>>16u)&255u) + u2*i64((r>>16u)&255u) + u3*i64((s>>16u)&255u);
+                vg[i] = u0*i64((p>>8u)&255u) + u1*i64((q>>8u)&255u) + u2*i64((r>>8u)&255u) + u3*i64((s>>8u)&255u);
+                vb[i] = u0*i64(p&255u) + u1*i64(q&255u) + u2*i64(r&255u) + u3*i64(s&255u);
+            }
+            for i in 0..n {
+                for f in 0..scale {
+                    let j = i + left[f];
+                    let k0 = a[f];
+                    let k1 = b[f];
+                    let k2 = c[f];
+                    let k3 = d[f];
+                    let alpha = k0*va[j] + k1*va[j+1] + k2*va[j+2] + k3*va[j+3];
+                    var pixel = 0u;
+                    if alpha > 524288 {
+                        let red = k0*vr[j] + k1*vr[j+1] + k2*vr[j+2] + k3*vr[j+3];
+                        let green = k0*vg[j] + k1*vg[j+1] + k2*vg[j+2] + k3*vg[j+3];
+                        let blue = k0*vb[j] + k1*vb[j+1] + k2*vb[j+2] + k3*vb[j+3];
+                        pixel = (byte(alpha,1048576)<<24u) | (byte(red,alpha)<<16u) | (byte(green,alpha)<<8u) | byte(blue,alpha);
+                    }
+                    dst[y*width+(start+i)*scale+f] = pixel;
+                }
+            }
+            start += n;
+        }
+    }
+    return size;
+}
