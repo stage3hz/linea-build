@@ -178,6 +178,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             native/android
+            mobile/modules/linea-video/android/src/test/resources/video
             native/core
             native/shared
             native/ios/Sources/Design
