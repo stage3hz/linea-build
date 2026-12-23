@@ -168,3 +168,38 @@ jobs:
             CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO 'INVIZENT_SPEKTR=SPEKTR_PHOTOS SPEKTR_ROUTE SPEKTR_QUALITY SPEKTR_VOICE SPEKTR_DOCUMENT' build > "$log" 2>&1 || { grep -E 'error:|ld: ' "$log" | head -40; tail -10 "$log"; exit 1; }
           test -f build/dd/Build/Products/Release-iphonesimulator/Invizent.app/Invizent
           tail -4 "$log"
+  android-native-effects:
+    if: contains(github.event.head_commit.message, '[native-effects]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            native/android
+            native/core
+            native/shared
+            native/ios/Sources/Design
+            native/ios/Sources/Effects
+            tools/spektr
+      - run: python3 tools/spektr/guard.py
+      - name: Check existing glass, motion and media tests with opt-in build
+        working-directory: native/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" >/dev/null
+          ./gradlew --no-daemon :app:testDebugUnitTest -Pspektr=photo,luma,wave,route \
+            --tests "com.linea.messenger.GlassKitTest" --tests "com.linea.messenger.GlassRimeTest" \
+            --tests "com.linea.messenger.MotionBlurCurveTest" --tests "com.linea.messenger.MediaRulesTest" \
+            --tests "com.linea.messenger.AttachmentRulesTest"
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          files = list(pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          assert len(files) == 5
+          for f in sorted(files):
+              test = ET.parse(f).getroot()
+              print("EFFECTS_AND_MEDIA", test.get("name"), test.get("tests"), test.get("skipped"), test.get("errors"), test.get("failures"))
+              assert int(test.get("tests")) > 0 and not any(int(test.get(k)) for k in ("skipped", "errors", "failures"))
+          PY
