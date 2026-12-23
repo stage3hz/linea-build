@@ -23,6 +23,9 @@ import java.util.concurrent.CopyOnWriteArraySet
 
 /** The two unauthenticated requests the pool makes. Neither carries the session token. */
 interface PoolNetwork {
+    /** Optional pure ranking callback. Addresses, credentials and actual requests never cross this boundary. */
+    val rankMeasured: ((DoubleArray, Int) -> Int)? get() = null
+
     /** GET `<url>/health`: true only for a 2xx answer within [timeoutMs]; false for anything else. */
     suspend fun healthy(url: String, timeoutMs: Long): Boolean
 
@@ -162,8 +165,8 @@ class ServerPool(
         val current = synchronized(lock) {
             val previous = state.current
             val keep = previous?.takeIf { !(rtt.containsKey(it) && rtt[it] == null) }
-            val chosen = ServerListRules.chooseServer(keep?.takeIf { it !in edges }, direct)
-                ?: (if (direct.values.any { it != null }) null else ServerListRules.chooseServer(keep?.takeIf { it in edges }, reserve))
+            val chosen = ServerListRules.chooseMeasured(keep?.takeIf { it !in edges }, direct, network.rankMeasured)
+                ?: (if (direct.values.any { it != null }) null else ServerListRules.chooseMeasured(keep?.takeIf { it in edges }, reserve, network.rankMeasured))
                 ?: previous
             state = state.copy(rtt = rtt, current = chosen)
             chosen

@@ -1,6 +1,8 @@
 package com.linea.messenger.attachments
 
 import android.graphics.Bitmap
+import com.linea.messenger.BuildConfig
+import com.linea.messenger.spektr.SpektrNative
 import kotlin.math.*
 
 // Media: the photo editor's pixel effects, ported verbatim from the reference's own Android module
@@ -28,9 +30,12 @@ object PhotoPixels {
   })
 
   fun document(image: PixelImage, monochrome: Boolean): PixelImage {
-    val opaque=whiteBackground(image)
-    val luma=ByteArray(opaque.pixels.size) { i ->
-      val p=opaque.pixels[i];((component(p,16)*77+component(p,8)*150+component(p,0)*29+128)/256).toByte()
+    val luma=ByteArray(image.pixels.size)
+    // A colour scan still needs the white-backed RGB pixels. Only a monochrome scan can skip them.
+    val fused=monochrome && BuildConfig.SPEKTR_LUMA && SpektrNative.luma(image.pixels,luma)
+    val opaque=if(fused) image else whiteBackground(image)
+    if(!fused) for(i in opaque.pixels.indices) {
+      val p=opaque.pixels[i];luma[i]=((component(p,16)*77+component(p,8)*150+component(p,0)*29+128)/256).toByte()
     }
     val side=min(image.width,image.height)
     if(monochrome) {
@@ -183,6 +188,8 @@ object PhotoPixels {
     val width=image.width*scale;val height=image.height*scale
     if(width.toLong()*height>8_000_000L)throw PhotoFailure("OUTPUT_TOO_LARGE")
     val output=IntArray(width*height)
+    if(BuildConfig.SPEKTR_PHOTO && SpektrNative.upscale(image.pixels,output,image.width,image.height,scale))
+      return PixelImage(width,height,output)
     for(y in 0 until height)for(x in 0 until width)output[y*width+x]=bicubicPixel(image,(x+.5)/scale-.5,(y+.5)/scale-.5)
     return PixelImage(width,height,output)
   }

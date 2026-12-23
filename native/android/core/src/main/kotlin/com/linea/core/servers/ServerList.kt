@@ -90,6 +90,23 @@ object ServerListRules {
         return bestUrl
     }
 
+    internal fun chooseMeasured(
+        current: String?, rtt: Map<String, Long?>, rank: ((DoubleArray, Int) -> Int)?,
+    ): String? {
+        if (rank == null || rtt.size !in 2..64) return chooseServer(current, rtt)
+        val times = DoubleArray(rtt.size)
+        var at = -1
+        var position = 0
+        for ((key, ms) in rtt) {
+            if (ms != null && ms !in 0L..9_007_199_254_740_991L) return chooseServer(current, rtt)
+            if (current == key) at = position
+            times[position++] = ms?.toDouble() ?: -1.0
+        }
+        val index = rank(times, at)
+        val selected = if (index in times.indices) rtt.keys.elementAt(index) else null
+        return if (selected != null && rtt[selected] != null) selected else chooseServer(current, rtt)
+    }
+
     /**
      * After [failed] stopped answering: the next server to try. Measured-alive servers first (fastest first), then
      * never-measured ones; servers whose last probe failed or that failed recently come after — and if every other

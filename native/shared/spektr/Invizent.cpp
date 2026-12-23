@@ -264,7 +264,7 @@ static sk_i sk_v94(const unsigned int* sk_v95, sk_i sk_v95_n, unsigned char* sk_
         sk_w const sk_v103 = sk_div(((((sk_v100>>(sk_w(16U)&sk_w(31))) & sk_w(255U)) * sk_v101) + sk_v102),sk_w(255U),127,false);
         sk_w const sk_v104 = sk_div(((((sk_v100>>(sk_w(8U)&sk_w(31))) & sk_w(255U)) * sk_v101) + sk_v102),sk_w(255U),128,false);
         sk_w const sk_v105 = sk_div((((sk_v100 & sk_w(255U)) * sk_v101) + sk_v102),sk_w(255U),129,false);
-        { auto& sk_v106 = sk_idx(sk_v96,sk_v96_n,sk_v98,130); sk_v106 = sk_narrow8(sk_u(sk_div(((((sk_v103 * sk_w(77U)) + (sk_v104 * sk_w(150U))) + (sk_v105 * sk_w(29U))) + sk_w(128U)),sk_w(256U),130,false)),130); }
+        { auto& sk_v106 = sk_idx(sk_v96,sk_v96_n,sk_v98,131); sk_v106 = sk_narrow8(sk_u((sk_div(((((sk_v103 * sk_w(77U)) + (sk_v104 * sk_w(150U))) + (sk_v105 * sk_w(29U))) + sk_w(128U)),sk_w(256U),131,false) & sk_w(255U))),131); }
     }
     return sk_v97;
 }
@@ -289,7 +289,7 @@ static sk_i sk_v107(const double* sk_v108, sk_i sk_v108_n, sk_i sk_v109)
     double sk_v111 = double(0.0);
     for (sk_i sk_v112 = sk_i(0LL), sk_v113 = sk_v108_n; sk_v112 < sk_v113; ++sk_v112)
     {
-        double const sk_v114 = sk_idx(sk_v108,sk_v108_n,sk_v112,142);
+        double const sk_v114 = sk_idx(sk_v108,sk_v108_n,sk_v112,143);
         if (((sk_v114 >= double(0.0)) && ((sk_v110 < sk_i(0LL)) || (sk_v114 < sk_v111))))
         {
             sk_v110 = sk_v112;
@@ -302,7 +302,7 @@ static sk_i sk_v107(const double* sk_v108, sk_i sk_v108_n, sk_i sk_v109)
     }
     if ((sk_v109 >= sk_i(0LL)))
     {
-        double const sk_v115 = sk_idx(sk_v108,sk_v108_n,sk_v109,150);
+        double const sk_v115 = sk_idx(sk_v108,sk_v108_n,sk_v109,151);
         if (((sk_v115 >= double(0.0)) && (!(((sk_v115 - sk_v111) >= double(40.0)) && (sk_v111 <= (sk_v115 * double(0.7)))))))
         {
             return sk_v109;
@@ -347,15 +347,15 @@ static sk_i sk_v119(const unsigned int* sk_v120, sk_i sk_v120_n, const unsigned 
     sk_i sk_v124 = sk_v122;
     for (sk_i sk_v125 = sk_i(0LL), sk_v126 = sk_v120_n; sk_v125 < sk_v126; ++sk_v125)
     {
-        sk_i const sk_v127 = sk_i(sk_u(sk_idx(sk_v120,sk_v120_n,sk_v125,167)));
-        sk_i const sk_v128 = sk_i(sk_u(sk_idx(sk_v121,sk_v121_n,sk_v125,168)));
+        sk_i const sk_v127 = sk_i(sk_u(sk_idx(sk_v120,sk_v120_n,sk_v125,168)));
+        sk_i const sk_v128 = sk_i(sk_u(sk_idx(sk_v121,sk_v121_n,sk_v125,169)));
         if ((sk_v128 <= sk_v127))
         {
             return (-sk_i(1LL));
         }
         if ((sk_v124 < (sk_v128 - sk_v127)))
         {
-            { auto& sk_v129 = sk_idx(sk_v123,sk_v123_n,sk_i(0LL),171); sk_v129 = sk_narrow32(sk_u((sk_v127 + sk_v124)),171); }
+            { auto& sk_v129 = sk_idx(sk_v123,sk_v123_n,sk_i(0LL),172); sk_v129 = sk_narrow32(sk_u((sk_v127 + sk_v124)),172); }
             return sk_v125;
         }
         sk_v124 = (sk_v124 - (sk_v128 - sk_v127));

@@ -14,6 +14,13 @@ if (attestKey.isNotEmpty() && !Regex("[A-Za-z0-9+/=_-]{16,200}").matches(attestK
 // preferences) and the same keystore keys (the session, the storage keys, the device key). The Kotlin package stays
 // com.linea.messenger (the namespace below).
 val appId = "com.linea.messenger.preview"
+// No NDK configuration, library or native calls in the default build. Each candidate is independent.
+val spektrModules = providers.gradleProperty("spektr").orNull.orEmpty()
+    .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+val supportedSpektr = setOf("photo", "luma", "wave", "route")
+require((spektrModules - supportedSpektr).isEmpty()) { "Unknown -Pspektr value. Choose photo,luma,wave,route." }
+val spektrBench = providers.gradleProperty("spektrBench").orNull == "true"
+
 // Every build must install OVER the one before it: the version code grows with every CI build (-PversionCode, the run
 // number plus an offset) and is always above the previous app's last one (47, mobile/app.config.js `versionCode`).
 val previousAppVersionCode = 47
@@ -26,6 +33,10 @@ android {
 
     defaultConfig {
         applicationId = appId
+        for (feature in supportedSpektr) {
+            buildConfigField("boolean", "SPEKTR_${feature.uppercase()}", (feature in spektrModules).toString())
+        }
+        if (spektrBench) testInstrumentationRunner = "com.linea.messenger.spektr.SpektrProbe"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = appVersionCode
@@ -39,6 +50,14 @@ android {
     }
 
     buildFeatures { buildConfig = true }
+    if (spektrModules.isNotEmpty()) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
+    }
 
     // The release build's signing key (workflow native-android-apk.yml): -PreleaseKeystore=<file>, the passwords and
     // the alias in INVIZENT_KEYSTORE_PASSWORD / INVIZENT_KEY_ALIAS / INVIZENT_KEY_PASSWORD — the owner's keystore from
@@ -57,6 +76,7 @@ android {
     }
 
     buildTypes {
+        if (spektrBench) getByName("debug") { applicationIdSuffix = ".spektrbench" }
         release {
             isMinifyEnabled = false
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")

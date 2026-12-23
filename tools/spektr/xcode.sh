@@ -154,6 +154,4 @@ xcrun simctl spawn "$udid" "$build/iphonesimulator" | tee "$build/simulator.log"
 grep -Eq '^SPEKTR_OK([[:space:]]|$)' "$build/simulator.log"
 grep -Eq '^SPEKTR_BITMAP_OK([[:space:]]|$)' "$build/simulator.log"
 echo "SPEKTR_SIMULATOR_PASS"
-if [[ -f native/ios/SpektrTests/run.sh ]]; then
-    bash native/ios/SpektrTests/run.sh "$udid"
-fi
+bash native/ios/SpektrTests/run.sh "$udid"

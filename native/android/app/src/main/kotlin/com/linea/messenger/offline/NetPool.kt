@@ -13,6 +13,8 @@ import com.linea.core.servers.PoolStore
 import com.linea.core.servers.ServerPool
 import com.linea.core.servers.SignedServerList
 import com.linea.messenger.net.Server
+import com.linea.messenger.BuildConfig
+import com.linea.messenger.spektr.SpektrNative
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,6 +74,8 @@ object NetPool {
       config = ServerConfig.PRODUCTION,
       listKeys = emptyList(), // the reference's SERVER_LIST_KEYS is empty: only the built-in addresses
       network = object : PoolNetwork {
+        override val rankMeasured: ((DoubleArray, Int) -> Int)? =
+          if (BuildConfig.SPEKTR_ROUTE) SpektrNative::choose else null
         override suspend fun healthy(url: String, timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
           try {
             val client = Server.client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
@@ -88,7 +92,11 @@ object NetPool {
       scope = scope,
     )
     pool = made
-    scope.launch { made.start() }
+    scope.launch {
+      // Load once on the existing worker, outside the pool lock.
+      if (BuildConfig.SPEKTR_ROUTE) SpektrNative.available()
+      made.start()
+    }
   }
 
   /** Going offline is not a change to act on; coming back, or a different network, is (the reference's netChange.ts). */

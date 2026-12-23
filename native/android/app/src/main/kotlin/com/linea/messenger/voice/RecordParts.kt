@@ -13,6 +13,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.PathInterpolator
 import com.linea.messenger.design.Glass
+import com.linea.messenger.BuildConfig
+import com.linea.messenger.spektr.WaveSummary
 import com.linea.messenger.design.GlassSource
 import com.linea.messenger.design.IonIcon
 import com.linea.messenger.design.Theme
@@ -602,8 +604,29 @@ class VoicePreviewPanel(context: Context) : View(context) {
 
   init { isClickable = true; contentDescription = "Прослушать" }
 
+  private var prepared: WaveSummary? = null
+  private var summaryGeneration = 0L
+
+  private fun prepareBars() {
+    val generation = ++summaryGeneration
+    prepared = null
+    val count = floor(max(0f, width - 42f * d) / (3f * d)).toInt()
+    if (count !in 1..4096 || samples.size !in 1024..65536) return
+    val snapshot = samples.toDoubleArray()
+    java.util.concurrent.ForkJoinPool.commonPool().execute {
+      val result = WaveSummary.nativeBars(snapshot, count) ?: return@execute
+      post { if (summaryGeneration == generation) prepared = result }
+    }
+  }
+
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    if (BuildConfig.SPEKTR_WAVE && w != oldw) prepareBars()
+  }
+
   fun setTake(levels: List<Double>, durationMs: Long) {
     samples = levels; this.durationMs = durationMs
+    if (BuildConfig.SPEKTR_WAVE) prepareBars()
     trimStart = 0.0; trimEnd = 1.0; progress = 0.0; playing = false
     invalidate()
   }
@@ -635,9 +658,19 @@ class VoicePreviewPanel(context: Context) : View(context) {
       val bandLeft = 21f * d; val bandWidth = max(0f, width - 42f * d); val bandTop = floor((40f - 13f) / 2f) * d
       val count = floor(bandWidth / (3f * d)).toInt()
       if (count > 0) {
-        val bars = DoubleArray(count)
-        for ((index, sample) in samples.withIndex()) { val slot = min(count - 1, index * count / max(1, samples.size)); bars[slot] = max(bars[slot], sample) }
-        val loudest = max(0.0001, bars.maxOrNull() ?: 0.0)
+        // A draw never waits for the worker. Keep the exact Kotlin fallback while the snapshot is pending.
+        val bars: DoubleArray
+        val loudest: Double
+        if (BuildConfig.SPEKTR_WAVE) {
+          val summary = prepared?.takeIf { it.bars.size == count }
+            ?: WaveSummary.kotlinBars(samples, count).also { prepared = it }
+          bars = summary.bars
+          loudest = summary.loudest
+        } else {
+          bars = DoubleArray(count)
+          for ((index, sample) in samples.withIndex()) { val slot = min(count - 1, index * count / max(1, samples.size)); bars[slot] = max(bars[slot], sample) }
+          loudest = max(0.0001, bars.maxOrNull() ?: 0.0)
+        }
         val playedX = bandLeft + progress.toFloat() * bandWidth
         val showPlayed = playing || progress > trimStart + 0.0001
         for (i in 0 until count) {

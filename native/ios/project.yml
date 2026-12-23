@@ -107,6 +107,12 @@ targets:
         # Effects: «Иконка приложения» — the reference's other icons (Sources/Settings/AppearanceEffects.swift).
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Outline AppIcon-Light AppIcon-Aurora"
         SWIFT_OBJC_BRIDGING_HEADER: Sources/Core/InvizentCore.h
+        # Optional Swift conditions. Set INVIZENT_SPEKTR to a space-separated subset for a test build.
+        INVIZENT_SPEKTR: ""
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(INVIZENT_SPEKTR)"
+        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+        GCC_ENABLE_CPP_EXCEPTIONS: YES
+        OTHER_CPLUSPLUSFLAGS: ["$(inherited)", "-fwrapv", "-fexceptions", "-ffp-contract=off"]
         LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/build/core"]
         OTHER_LDFLAGS: ["$(inherited)", "-linvizent_core"]
         TARGETED_DEVICE_FAMILY: "1"

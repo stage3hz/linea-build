@@ -33,7 +33,14 @@ enum PhotoPixels {
   /// Normalised brightness at or below which a pixel is pure ink, and at or above which it is paper.
   static let bwInk: Float = 120
   static let bwPaper: Float = 200
-  static func document(_ image: PixelImage, monochrome: Bool) -> PixelImage {
+  // Only the colour branch reads the opaque pixel array. The monochrome branch
+  // can compute luminance directly from straight ARGB without a white RGB image.
+  private static func documentInput(_ image: PixelImage, monochrome: Bool) -> (PixelImage, [UInt8]) {
+    #if SPEKTR_DOCUMENT
+    if monochrome, let values = SpektrScan.luminance(image) {
+      return (image, values)
+    }
+    #endif
     let opaque = whiteBackground(image)
     // Split into typed steps: one long expression made the Swift type checker time out on slower Macs.
     let luma = opaque.pixels.map { pixel -> UInt8 in
@@ -42,6 +49,10 @@ enum PhotoPixels {
       let b: Int = channel(pixel,0)*29
       return UInt8((r+g+b+128)/256)
     }
+    return (opaque, luma)
+  }
+  static func document(_ image: PixelImage, monochrome: Bool) -> PixelImage {
+    let (opaque, luma) = documentInput(image, monochrome: monochrome)
     let side = min(image.width,image.height)
     if monochrome {
       // Scanner-style black and white. Paper brightness is a local maximum only a little wider

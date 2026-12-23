@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   apple:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -21,12 +21,13 @@ jobs:
             native/android/app/src/main/kotlin/com/linea/messenger/effects
             tools/spektr
       - run: python3 tools/spektr/guard.py
+      - run: xcrun swiftc -frontend -parse -D SPEKTR_VOICE -D SPEKTR_DOCUMENT -D SPEKTR_PHOTOS -D SPEKTR_ROUTE -D SPEKTR_QUALITY native/ios/Sources/{Core/SpektrKernels,Attachments/PhotoPixels,Attachments/SpektrPhotos,Offline/ServerPool,Voice/RecordParts}.swift
       - run: bash tools/spektr/xcode.sh device
       - run: bash tools/spektr/xcode.sh simulator
       - run: bash tools/spektr/xcode.sh package
       - run: bash tools/spektr/xcode.sh mac
       - name: Swift and C ABI on macOS
-        run: if [[ -f native/ios/SpektrTests/run.sh ]]; then bash native/ios/SpektrTests/run.sh; fi
+        run: bash native/ios/SpektrTests/run.sh
       - run: bash tools/spektr/xcode.sh run
   android:
     runs-on: ubuntu-latest
@@ -57,3 +58,46 @@ jobs:
         run: |
           "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++" -std=c++17 -fexceptions -fwrapv -ffp-contract=off -O3 -fPIC -shared native/shared/spektr/Invizent.cpp -o "$RUNNER_TEMP/libinvizent_spektr.so"
           file "$RUNNER_TEMP/libinvizent_spektr.so"
+      - name: Compile JNI for Android ARM64
+        run: |
+          cmake -S native/android/app/src/main/cpp -B "$RUNNER_TEMP/spektr-ndk" -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/spektr-ndk" --parallel 2
+      - name: Kotlin and JNI comparison on JDK 21
+        run: bash native/android/spektr-check/host.sh
+      - name: Check Kotlin integration in app
+        if: always()
+        working-directory: native/android
+        run: ./gradlew --no-daemon :app:compileDebugKotlin -Pspektr=photo,luma,wave,route
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            native/android
+            native/core
+            native/shared
+            native/ios/Sources/Design
+            native/ios/Sources/Effects
+            tools/spektr
+      - run: python3 tools/spektr/guard.py
+      - name: Prepare temporary device and JDK
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          command -v protoc || { sudo apt-get update -qq && sudo apt-get install -y -qq protobuf-compiler; }
+          test -c /dev/kvm
+          sudo chown "$(id -un)" /dev/kvm
+          sdkmanager "platform-tools" "emulator" "cmake;3.22.1" "system-images;android-35;google_apis;x86_64" >/dev/null
+          avdmanager create avd --force -n Spektr_Test -k "system-images;android-35;google_apis;x86_64" <<< no
+      - name: Compile shared Rust core
+        run: bash native/android/build-core.sh x86_64
+      - name: Compare isolated app processes on Android 35
+        run: |
+          "$ANDROID_HOME/emulator/emulator" -avd Spektr_Test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/boot.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 bash -c 'adb wait-for-device && until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' || { tail -60 "$RUNNER_TEMP/boot.log"; exit 1; }
+          adb shell input keyevent 82
+          bash native/android/spektr-check/device.sh

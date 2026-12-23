@@ -914,12 +914,11 @@ final class VoicePreviewPanel: UIView {
         CATransaction.commit()
     }
 
-    /// Bars 2 pt wide every 3 pt, each the loudest of its share of the take, up to 12 pt, round at both ends; a quiet
-    /// bar is a 2 pt dot. Centred in the band.
-    static func wavePath(samples: [Double], size: CGSize) -> CGPath {
-        let path = CGMutablePath()
-        let count = Int(floor(size.width / 3))
-        guard count > 0 else { return path }
+    // One call for the whole recording, never a native call per bar. Path drawing stays in UIKit.
+    private static func waveBars(samples: [Double], count: Int) -> ([Double], Double) {
+        #if SPEKTR_VOICE
+        if let result = SpektrVoice.waveBars(samples, count: count) { return result }
+        #endif
         var bars = [Double](repeating: 0, count: count)
         if !samples.isEmpty {
             for (index, sample) in samples.enumerated() {
@@ -928,6 +927,16 @@ final class VoicePreviewPanel: UIView {
             }
         }
         let loudest = max(0.0001, bars.max() ?? 0)
+        return (bars, loudest)
+    }
+
+    /// Bars 2 pt wide every 3 pt, each the loudest of its share of the take, up to 12 pt, round at both ends; a quiet
+    /// bar is a 2 pt dot. Centred in the band.
+    static func wavePath(samples: [Double], size: CGSize) -> CGPath {
+        let path = CGMutablePath()
+        let count = Int(floor(size.width / 3))
+        guard count > 0 else { return path }
+        let (bars, loudest) = waveBars(samples: samples, count: count)
         for index in 0..<count {
             let x = CGFloat(index) * 3
             let height = min(12, CGFloat(bars[index] / loudest) * 12)

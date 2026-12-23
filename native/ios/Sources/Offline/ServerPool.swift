@@ -47,6 +47,9 @@ final class NetQuality {
     }
 
     static func classify(rtt: Double?, kbps: Double?) -> String {
+        #if SPEKTR_QUALITY
+        if let tier = SpektrQuality.classify(rtt: rtt, kbps: kbps) { return tier }
+        #endif
         if let speed = kbps, speed < 200 { return "slow" }
         if let delay = rtt, delay > 900 { return "slow" }
         if let speed = kbps, speed < 2000 { return "medium" }
@@ -252,6 +255,9 @@ final class ServerPool: NSObject, URLSessionTaskDelegate {
     /// Measured round trips decide; the current address is kept unless it fails or another is clearly faster
     /// (≥40 ms and ≥30 %), so the app does not flip-flop. Nil when nothing answered and nothing is kept.
     static func choose(_ current: String?, _ rtt: [(String, Rtt)]) -> String? {
+        #if SPEKTR_ROUTE
+        if let winner = SpektrRoute.choose(current, rtt) { return winner }
+        #endif
         var alive: [(url: String, ms: Double, at: Int)] = []
         for (index, pair) in rtt.enumerated() {
             if case .ms(let ms) = pair.1 { alive.append((url: pair.0, ms: ms, at: index)) }
