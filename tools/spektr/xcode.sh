@@ -44,10 +44,16 @@ compile() {
         -O3 -std=c++17 -fwrapv -fexceptions -ffp-contract=off \
         -c "$src/SpektrUpscale.cpp" -o "$build/$sdk.o"
     xcrun libtool -static -o "$build/libSpektrPhotosKit-$sdk.a" "$build/$sdk.o"
+    # Keep diagnostic kernels outside the app target and photo XCFramework.
+    xcrun --sdk "$sdk" clang++ -isysroot "$sysroot" -target "$triple" \
+        -O3 -std=c++17 -fwrapv -fexceptions -ffp-contract=off \
+        -c "$testsrc/Candidates.cpp" -o "$build/extra-$sdk.o"
+    cat "$src/SpektrUpscale.h" "$testsrc/Candidates.h" > "$build/Study.h"
     xcrun --sdk "$sdk" swiftc -sdk "$sysroot" -target "$triple" \
         -O -swift-version 5 -D SPEKTR_PHOTOS -D SPEKTR_REQUIRE_NATIVE \
-        -import-objc-header "$src/SpektrUpscale.h" \
+        -import-objc-header "$build/Study.h" \
         "$build/PhotoPixels.swift" "$src/SpektrPhotos.swift" \
+        "$testsrc/WaveStudy.swift" "$testsrc/Luma.swift" "$build/extra-$sdk.o" \
         "$testsrc/SwiftControl.swift" "$testsrc/main.swift" \
         "$build/libSpektrPhotosKit-$sdk.a" -lc++ -o "$build/$sdk"
     file "$build/$sdk"
@@ -68,11 +74,11 @@ with open(sys.argv[2]) as stream:
 for label in ['spektr','swift']:
     candidates = []
     for key,ops in symbols.items():
-        native = 'spektr_upscale' in key or 'sk_v' in key
-        swift = 'SwiftControl' in key and 'upscale' in key
+        native = 'spektr_' in key or 'sk_v' in key
+        swift = ('SwiftControl' in key and 'upscale' in key) or 'makeBars' in key or 'LumaStudy' in key
         if (native if label == 'spektr' else swift):
             candidates.append((len(ops),key,ops))
-    for n,key,ops in sorted(candidates,reverse=True)[:3]:
+    for n,key,ops in sorted(candidates,reverse=True)[:8]:
         print('SPEKTR_ASM',sys.argv[1],label,key[:110],n,','.join(f'{k}={v}' for k,v in sorted(collections.Counter(ops).items())))
 PYASM
 }

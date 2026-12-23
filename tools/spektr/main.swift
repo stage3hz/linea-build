@@ -238,6 +238,8 @@ private let source2 = try bitmapTest(640,480,2)
 private let source4 = try bitmapTest(320,240,4)
 print("SPEKTR_BITMAP_OK workloads=2 timed_runs=72")
 try stageStudy(source2,source4)
+runWaveStudy()
+runLumaStudy()
 #endif
 
 print("SPEKTR_OK cases=\(checks) pixels=\(checkedPixels) workloads=3 timed_runs=108")

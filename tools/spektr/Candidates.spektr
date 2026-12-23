@@ -1,0 +1,37 @@
+// Finite amplitude samples in [0,1] from INVIZENT VoiceRecorder.measure.
+// Each bar ends at ceil((bar + 1) * n / count), exclusive.
+// Empty bars are zero, even when the input contains fewer levels than bars.
+export kernel wavebars(src: readF64, dst: writeF64) -> f64 budget 192 {
+    let n = len(src);
+    let count = len(dst);
+    if count <= 0 { return -1.0; }
+    var loudest = 0.0001;
+    var start = 0;
+    for bar in 0..count {
+        let stop = ((bar + 1) * n + count - 1) / count;
+        var peak = 0.0;
+        for i in start..stop {
+            let level = src[i];
+            if level > peak { peak = level; }
+        }
+        dst[bar] = peak;
+        if peak > loudest { loudest = peak; }
+        start = stop;
+    }
+    return loudest;
+}
+// ARGB -> white background -> document luminance, with the original two roundings.
+export kernel luma(src: read32, dst: write8) -> i64 budget 128 {
+    let n = len(src);
+    if n != len(dst) { return -1; }
+    for i in 0..n {
+        let p = src[i];
+        let a = p >> 24u;
+        let white = 255u * (255u - a) + 127u;
+        let r = (((p >> 16u) & 255u) * a + white) / 255u;
+        let g = (((p >> 8u) & 255u) * a + white) / 255u;
+        let b = ((p & 255u) * a + white) / 255u;
+        dst[i] = (r * 77u + g * 150u + b * 29u + 128u) / 256u;
+    }
+    return n;
+}
