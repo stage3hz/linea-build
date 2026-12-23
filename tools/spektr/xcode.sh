@@ -148,7 +148,7 @@ echo "[simulator] $runtime $model $arch"
 udid=$(xcrun simctl create "Spektr-$$" "$model" "$runtime")
 python3 - "$udid" <<'PYBOOT'
 import sys, subprocess
-subprocess.run(["xcrun","simctl","bootstatus",sys.argv[1],"-b"],timeout=300,check=True)
+subprocess.run(["xcrun","simctl","bootstatus",sys.argv[1],"-b"],timeout=600,check=True)
 PYBOOT
 xcrun simctl spawn "$udid" "$build/iphonesimulator" | tee "$build/simulator.log"
 grep -Eq '^SPEKTR_OK([[:space:]]|$)' "$build/simulator.log"

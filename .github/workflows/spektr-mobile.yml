@@ -219,3 +219,40 @@ jobs:
             native/ios/SpektrTests
             native/shared/spektr
       - run: python3 native/ios/SpektrTests/quality.py
+  ios-comparison:
+    if: contains(github.event.head_commit.message, '[ios-compare]')
+    runs-on: macos-26-intel
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            native/ios/Sources
+            native/ios/SpektrTests
+            native/shared/spektr
+            native/android/app/src/main/kotlin/com/linea/messenger/design
+            native/android/app/src/main/kotlin/com/linea/messenger/effects
+            tools/spektr
+      - run: python3 tools/spektr/guard.py
+      - name: Boot a built-in iPhone Simulator on this disposable runner
+        run: |
+          xcrun simctl list -j devices available > "$RUNNER_TEMP/available.json"
+          udid=$(python3 - "$RUNNER_TEMP/available.json" <<'PY'
+          import json,sys
+          devices=json.load(open(sys.argv[1]))['devices']
+          opts=[(tuple(map(int,rt.split('.iOS-')[-1].split('-'))),d) for rt,ds in devices.items() if '.iOS-' in rt for d in ds if d['name'].startswith('iPhone') and d['isAvailable']]
+          v,d=max(opts,key=lambda x:(x[0],x[1]['name']=='iPhone 17 Pro'))
+          print('[simulator]',v,d['name'],file=sys.stderr)
+          print(d['udid'])
+          PY
+          )
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+      - name: Host control
+        run: bash native/ios/SpektrTests/run.sh
+      - name: Simulated iOS comparison
+        run: |
+          trap 'xcrun simctl shutdown "$UDID" || true' EXIT
+          xcrun simctl bootstatus "$UDID"
+          bash native/ios/SpektrTests/run.sh "$UDID"
