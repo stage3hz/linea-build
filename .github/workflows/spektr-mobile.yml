@@ -135,7 +135,7 @@ jobs:
       - run: bash native/ios/SpektrTests/linux.sh
   compile-ios-app:
     if: contains(github.event.head_commit.message, '[ios-app]')
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -155,13 +155,20 @@ jobs:
         run: |
           xcodebuild -version
           command -v protoc || brew install protobuf
-          command -v xcodegen || brew install xcodegen
+      - name: Locate XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Build simulator core
+        run: |
           if [[ "$(uname -m)" == arm64 ]]; then target=aarch64-apple-ios-sim; else target=x86_64-apple-ios; fi
           bash native/ios/build-core.sh "$target"
-      - name: Compile the complete iOS app for Simulator without signing
+      - name: Generate project and resolve pinned packages
         working-directory: native/ios
         run: |
           xcodegen generate
+          xcodebuild -resolvePackageDependencies -project Invizent.xcodeproj -scheme Invizent -derivedDataPath build/dd
+      - name: Compile the complete iOS app for Simulator without signing
+        working-directory: native/ios
+        run: |
           log="$RUNNER_TEMP/compile.log"
           xcodebuild -project Invizent.xcodeproj -scheme Invizent -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
